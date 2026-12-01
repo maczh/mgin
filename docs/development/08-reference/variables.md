@@ -181,7 +181,7 @@ logs.Info("target={}://{}", scheme, host)
 
 子配置键：
 
-- `go.nacos.{server,port,apiversion,group,clusterName,username,password,lan,lanNet}`
+- `go.nacos.{server,port,apiversion,group,clusterName,username,password,lan,lanNet,healthCheck}`（`healthCheck` 默认为 `false`；开启后保留客户端心跳）
 - `go.consul.{server,port,token,group,clusterName,lan,lanNet}`
 - `go.etcd.{server,port,prefix,keyTemplate,group,clusterName,username,password,lan,lanNet,leaseTTL}`（`leaseTTL` 为租约秒数，默认 30）
 - `go.polaris.{server,port,token,namespace,lan,lanNet}`（未接入 `initResources`，需手动 `Register`）

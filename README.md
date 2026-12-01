@@ -320,6 +320,7 @@ go:
     secretKey: ""              # MSE 专用 SecretKey；不要提交真实凭据
     lan: true                 # 优先用内网 IP 注册
     lanNet: 192.168.          # 内网网段前缀，配合 lan
+    healthCheck: false        # true 开启客户端心跳；默认 false，注册持久实例并关闭心跳
 ```
 
 使用本地子配置文件时要显式配置 `go.config.server_type: file`（留空会按 HTTP 源拼接地址，子配置取不到）；除 `sqlite` 外，`go.config.prefix.<组件>` 都是文件名前缀，框架按 `<prefix>-<env>.yml` 查找。多库示例、MongoDB 与 SQLite 说明见 [配置与数据结构设计](docs/development/03-development/04-data-access.md#2-数据源与配置键)。
