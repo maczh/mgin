@@ -139,6 +139,7 @@
 | | `go.nacos.clusterName` | string | `DEFAULT` |
 | | `go.nacos.lan` / `lanNet` | string | 空 |
 | | `go.nacos.apiversion` | string | 实现默认 |
+| | `go.nacos.healthCheck` | bool | `false`；为 `false` 时注册持久实例并关闭客户端心跳 |
 | etcd | `go.etcd.server` / `port` | string | 空 |
 | | `go.etcd.group` / `prefix` | string | 空 |
 | | `go.etcd.clusterName` / `lan` / `lanNet` | string | 空 |

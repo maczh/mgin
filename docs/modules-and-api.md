@@ -263,7 +263,7 @@ func NewCachedRegistry(inner RegistryClient) *CachedRegistry
 
 | 后端 | 类型 | 子配置键 |
 |------|------|----------|
-| Nacos | `nacos.NacosClient` | `go.nacos.{lan,lanNet,server,port,apiversion,group,clusterName}` |
+| Nacos | `nacos.NacosClient` | `go.nacos.{lan,lanNet,server,port,apiversion,group,clusterName,healthCheck}` |
 | etcd | `etcd.EtcdClient` | `go.etcd.{lan,lanNet,server,port,prefix,group,clusterName}` |
 | Consul | `consul.ConsulClient` | `go.consul.{lan,lanNet,server,port,group,clusterName}` |
 | Polaris | `polaris.PolarisClient` | `go.polaris.{token,lan,lanNet,server,port,namespace}` |

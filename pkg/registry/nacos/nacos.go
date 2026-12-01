@@ -32,6 +32,7 @@ type NacosClient struct {
 	cluster     string
 	lan         bool
 	lanNetwork  string
+	healthCheck bool
 	conf        *koanf.Koanf
 	confUrl     string
 	confData    []byte
@@ -152,6 +153,7 @@ func (n *NacosClient) Register(nacosConfigData []byte) {
 
 		n.lan = n.conf.Bool("go.nacos.lan")
 		n.lanNetwork = n.conf.String("go.nacos.lanNet")
+		n.healthCheck = n.conf.Bool("go.nacos.healthCheck")
 		ipstr := n.conf.String("go.nacos.server")
 		portstr := n.conf.String("go.nacos.port")
 		n.ver = normalizeVersion(n.conf.String("go.nacos.apiversion"))
@@ -196,6 +198,10 @@ func (n *NacosClient) Register(nacosConfigData []byte) {
 			"metadata":    toJSON(metadata),
 			"namespaceId": n.namespace,
 		}
+		if !n.healthCheck {
+			n.param["ephemeral"] = "false"
+			n.param["healthyCheckType"] = "NONE"
+		}
 		if n.accessToken != "" {
 			n.param["accessToken"] = n.accessToken
 			n.headers["Authorization"] = "Bearer " + n.accessToken
@@ -212,12 +218,14 @@ func (n *NacosClient) Register(nacosConfigData []byte) {
 			logger.Error("Nacos注册服务失败:" + resp.String())
 			return
 		}
-		// 启动心跳线程
-		n.worker = &nacosHeartbeatWorker{
-			wg: &sync.WaitGroup{}, quit: make(chan struct{}), maxFails: 3,
+		if n.healthCheck {
+			// 健康检查开启时保持原有心跳线程逻辑。
+			n.worker = &nacosHeartbeatWorker{
+				wg: &sync.WaitGroup{}, quit: make(chan struct{}), maxFails: 3,
+			}
+			n.worker.wg.Add(1)
+			utils.GoSafe(func() { n.worker.Start(n) })
 		}
-		n.worker.wg.Add(1)
-		utils.GoSafe(func() { n.worker.Start(n) })
 		logger.Info("Nacos注册服务成功:" + ip + ":" + strconv.Itoa(int(port)))
 	}
 
