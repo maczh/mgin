@@ -6,17 +6,17 @@ import (
 	"encoding/base64"
 	stdjson "encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	jsoniter "github.com/json-iterator/go"
-	"github.com/levigross/grequests"
 	"github.com/maczh/mgin/v2/pkg/config"
 	"github.com/maczh/mgin/v2/pkg/utils"
 	"github.com/sadlil/gologger"
@@ -27,23 +27,26 @@ import (
 )
 
 type NacosClient struct {
-	nsurl       string
-	group       string
-	cluster     string
-	lan         bool
-	lanNetwork  string
-	healthCheck bool
-	conf        *koanf.Koanf
-	confUrl     string
-	confData    []byte
-	ver         string
-	namespace   string
-	accessToken string
-	accessKey   string
-	secretKey   string
-	headers     map[string]string
-	param       map[string]string
-	worker      *nacosHeartbeatWorker
+	nsurl         string
+	endpointHosts map[string]string
+	group         string
+	cluster       string
+	lan           bool
+	lanNetwork    string
+	healthCheck   bool
+	ephemeral     bool
+	conf          *koanf.Koanf
+	confUrl       string
+	confData      []byte
+	ver           string
+	namespace     string
+	accessToken   string
+	accessKey     string
+	secretKey     string
+	headers       map[string]string
+	param         map[string]string
+	worker        *nacosHeartbeatWorker
+	httpClient    *http.Client
 }
 
 var logger = gologger.GetLogger()
@@ -57,6 +60,46 @@ type nacosHeartbeatWorker struct {
 	maxFails     int
 	heartbeatFn  func() error
 	reregisterFn func() error
+}
+
+func (n *NacosClient) doRequest(method, endpoint string, params map[string]string) (int, []byte, error) {
+	values := make(url.Values, len(params))
+	for key, value := range params {
+		values.Set(key, value)
+	}
+	requestURL := endpoint
+	var body io.Reader
+	if method == http.MethodGet || method == http.MethodDelete || method == http.MethodPut {
+		if encoded := values.Encode(); encoded != "" {
+			requestURL += "?" + encoded
+		}
+	} else {
+		body = strings.NewReader(values.Encode())
+	}
+	req, err := http.NewRequest(method, requestURL, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	if host := n.endpointHosts[endpoint]; host != "" {
+		req.Host = host
+	}
+	for key, value := range n.headers {
+		req.Header.Set(key, value)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	client := n.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, data, err
 }
 
 func (w *nacosHeartbeatWorker) Start(nc *NacosClient) {
@@ -121,15 +164,12 @@ func (n *NacosClient) heartbeat() error {
 		params["heartBeat"] = "true"
 		method, endpoint = http.MethodPost, n.nsurl
 	}
-	resp, err := grequests.DoRegularRequest(method, endpoint, &grequests.RequestOptions{Params: params, Headers: n.headers})
+	status, body, err := n.doRequest(method, endpoint, params)
 	if err != nil {
 		return err
 	}
-	if resp == nil {
-		return fmt.Errorf("empty response")
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("unexpected status %d: %s", resp.StatusCode, resp.String())
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return fmt.Errorf("unexpected status %d: %s", status, body)
 	}
 	return nil
 }
@@ -154,11 +194,23 @@ func (n *NacosClient) Register(nacosConfigData []byte) {
 		n.lan = n.conf.Bool("go.nacos.lan")
 		n.lanNetwork = n.conf.String("go.nacos.lanNet")
 		n.healthCheck = n.conf.Bool("go.nacos.healthCheck")
+		n.ephemeral = true
+		if n.conf.Exists("go.nacos.ephemeral") {
+			n.ephemeral = n.conf.Bool("go.nacos.ephemeral")
+		}
 		ipstr := n.conf.String("go.nacos.server")
 		portstr := n.conf.String("go.nacos.port")
 		n.ver = normalizeVersion(n.conf.String("go.nacos.apiversion"))
 		n.namespace = n.conf.String("go.nacos.namespace")
-		n.nsurl = namingURL(ipstr, portstr, n.ver)
+		n.endpointHosts = make(map[string]string)
+		endpoint := namingURL(ipstr, portstr, n.ver)
+		resolved, host, err := resolveEndpoint(endpoint)
+		if err != nil {
+			logger.Error("Nacos endpoint DNS解析失败: " + err.Error())
+			return
+		}
+		n.nsurl = resolved
+		n.endpointHosts[resolved] = host
 		n.group = n.conf.String("go.nacos.group")
 		if n.group == "" {
 			n.group = "DEFAULT_GROUP"
@@ -198,27 +250,27 @@ func (n *NacosClient) Register(nacosConfigData []byte) {
 			"metadata":    toJSON(metadata),
 			"namespaceId": n.namespace,
 		}
-		if !n.healthCheck {
+		if !n.ephemeral {
 			n.param["ephemeral"] = "false"
 			n.param["healthyCheckType"] = "NONE"
+		} else {
+			n.param["ephemeral"] = "true"
 		}
 		if n.accessToken != "" {
 			n.param["accessToken"] = n.accessToken
 			n.headers["Authorization"] = "Bearer " + n.accessToken
 		}
 		n.authorize(n.param)
-		resp, err := grequests.DoRegularRequest(http.MethodPost, n.nsurl, &grequests.RequestOptions{
-			Params: n.param, Headers: n.headers,
-		})
+		status, body, err := n.doRequest(http.MethodPost, n.nsurl, n.param)
 		if err != nil {
 			logger.Error("Nacos注册服务失败:" + err.Error())
 			return
 		}
-		if resp.StatusCode != 200 {
-			logger.Error("Nacos注册服务失败:" + resp.String())
+		if status != http.StatusOK {
+			logger.Error("Nacos注册服务失败:" + string(body))
 			return
 		}
-		if n.healthCheck {
+		if n.healthCheck && n.ephemeral {
 			// 健康检查开启时保持原有心跳线程逻辑。
 			n.worker = &nacosHeartbeatWorker{
 				wg: &sync.WaitGroup{}, quit: make(chan struct{}), maxFails: 3,
@@ -240,22 +292,20 @@ func (n *NacosClient) GetServiceURL(servicename string, groupName ...string) (st
 	}
 	n.authorize(query)
 	addClusterQuery(query, n.ver, n.cluster)
-	var resp *grequests.Response
 	if len(groupName) > 0 {
 		for _, g := range groupName {
 			query["groupName"] = g
-			resp, err = grequests.DoRegularRequest(http.MethodGet, n.nsurl+"/list", &grequests.RequestOptions{
-				Params: query, Headers: n.headers,
-			})
+			status, body, requestErr := n.doRequest(http.MethodGet, n.nsurl+"/list", query)
+			err = requestErr
 			if err != nil {
 				logger.Error("获取Nacos服务" + servicename + "失败:" + err.Error())
 				continue
 			}
-			if resp.StatusCode != 200 {
-				logger.Error("获取Nacos服务" + servicename + "失败:" + resp.String())
+			if status != http.StatusOK {
+				logger.Error("获取Nacos服务" + servicename + "失败:" + string(body))
 				continue
 			}
-			err = decodeInstances(n.ver, resp.Bytes(), &instance)
+			err = decodeInstances(n.ver, body, &instance)
 			if err != nil {
 				logger.Error("解析Nacos服务" + servicename + "失败:" + err.Error())
 				continue
@@ -275,18 +325,17 @@ func (n *NacosClient) GetServiceURL(servicename string, groupName ...string) (st
 
 		}
 	} else {
-		resp, err = grequests.DoRegularRequest(http.MethodGet, n.nsurl+"/list", &grequests.RequestOptions{
-			Params: query, Headers: n.headers,
-		})
+		status, body, requestErr := n.doRequest(http.MethodGet, n.nsurl+"/list", query)
+		err = requestErr
 		if err != nil {
 			logger.Error("获取Nacos服务" + servicename + "失败:" + err.Error())
 			return "", ""
 		}
-		if resp.StatusCode != 200 {
-			logger.Error("获取Nacos服务" + servicename + "失败:" + resp.String())
+		if status != http.StatusOK {
+			logger.Error("获取Nacos服务" + servicename + "失败:" + string(body))
 			return "", ""
 		}
-		err = decodeInstances(n.ver, resp.Bytes(), &instance)
+		err = decodeInstances(n.ver, body, &instance)
 		if err != nil {
 			logger.Error("解析Nacos服务" + servicename + "失败:" + err.Error())
 			return "", ""
@@ -312,7 +361,8 @@ func (n *NacosClient) GetServiceURL(servicename string, groupName ...string) (st
 // 直接复用 GetServiceURL 已有的 /list 调用，去掉"随机选 1 个"这一步。
 func (n *NacosClient) GetServices(servicename string, groupName ...string) ([]string, error) {
 	var instance InstanceResp
-	var resp *grequests.Response
+	var status int
+	var body []byte
 	var err error
 
 	doList := func(group string) {
@@ -322,9 +372,7 @@ func (n *NacosClient) GetServices(servicename string, groupName ...string) ([]st
 		if group != "" {
 			q["groupName"] = group
 		}
-		resp, err = grequests.DoRegularRequest(http.MethodGet, n.nsurl+"/list", &grequests.RequestOptions{
-			Params: q, Headers: n.headers,
-		})
+		status, body, err = n.doRequest(http.MethodGet, n.nsurl+"/list", q)
 	}
 
 	if len(groupName) > 0 && groupName[0] != "" {
@@ -334,13 +382,11 @@ func (n *NacosClient) GetServices(servicename string, groupName ...string) ([]st
 				logger.Error("获取Nacos服务" + servicename + "失败:" + err.Error())
 				continue
 			}
-			if resp == nil || resp.StatusCode != 200 {
-				if resp != nil {
-					logger.Error("获取Nacos服务" + servicename + "失败:" + resp.String())
-				}
+			if status != http.StatusOK {
+				logger.Error("获取Nacos服务" + servicename + "失败: status " + strconv.Itoa(status))
 				continue
 			}
-			if uerr := decodeInstances(n.ver, resp.Bytes(), &instance); uerr != nil {
+			if uerr := decodeInstances(n.ver, body, &instance); uerr != nil {
 				logger.Error("解析Nacos服务" + servicename + "失败:" + uerr.Error())
 				continue
 			}
@@ -367,13 +413,11 @@ func (n *NacosClient) GetServices(servicename string, groupName ...string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	if resp == nil || resp.StatusCode != 200 {
-		if resp != nil {
-			logger.Error("获取Nacos服务" + servicename + "失败:" + resp.String())
-		}
+	if status != http.StatusOK {
+		logger.Error("获取Nacos服务" + servicename + "失败: status " + strconv.Itoa(status))
 		return nil, nil
 	}
-	if uerr := decodeInstances(n.ver, resp.Bytes(), &instance); uerr != nil {
+	if uerr := decodeInstances(n.ver, body, &instance); uerr != nil {
 		return nil, uerr
 	}
 	urls := []string{}
@@ -396,16 +440,14 @@ func (n *NacosClient) GetServices(servicename string, groupName ...string) ([]st
 func (n *NacosClient) reRegister() error {
 	params := cloneParams(n.param)
 	n.authorize(params)
-	resp, err := grequests.DoRegularRequest(http.MethodPost, n.nsurl, &grequests.RequestOptions{
-		Params: params, Headers: n.headers,
-	})
+	status, body, err := n.doRequest(http.MethodPost, n.nsurl, params)
 	if err != nil {
 		logger.Error("Nacos重新注册失败:" + err.Error())
 		return err
 	}
-	if resp.StatusCode != 200 {
-		logger.Error("Nacos重新注册失败:" + resp.String())
-		return fmt.Errorf("nacos re-register status %d", resp.StatusCode)
+	if status != http.StatusOK {
+		logger.Error("Nacos重新注册失败:" + string(body))
+		return fmt.Errorf("nacos re-register status %d", status)
 	}
 	logger.Info("Nacos服务实例重新注册成功")
 	return nil
@@ -419,11 +461,11 @@ func (n *NacosClient) DeRegister() {
 	}
 	// 2) 显式 DELETE，立即从 Nacos 摘除本实例（否则需等待心跳超时）。
 	if n.nsurl != "" && len(n.param) > 0 {
-		_, err := grequests.DoRegularRequest(http.MethodDelete, n.nsurl, &grequests.RequestOptions{
-			Params: n.param, Headers: n.headers,
-		})
+		status, _, err := n.doRequest(http.MethodDelete, n.nsurl, n.param)
 		if err != nil {
 			logger.Error("Nacos注销服务失败:" + err.Error())
+		} else if status < http.StatusOK || status >= http.StatusMultipleChoices {
+			logger.Error(fmt.Sprintf("Nacos注销服务失败: unexpected status %d", status))
 		}
 	}
 	logger.Info("Nacos注销服务成功")
@@ -462,8 +504,6 @@ func localIPv4s(lan bool, lanNetwork string) ([]string, error) {
 	return ips, nil
 }
 
-var json = jsoniter.ConfigCompatibleWithStandardLibrary
-
 func normalizeVersion(version string) string {
 	switch strings.ToLower(strings.TrimSpace(version)) {
 	case "2", "v2":
@@ -481,6 +521,31 @@ func namingURL(server, port, version string) string {
 		return base + "/v3/client/ns/instance"
 	}
 	return base + "/" + normalizeVersion(version) + "/ns/instance"
+}
+
+// resolveEndpoint resolves a hostname once during client initialization and
+// keeps the original host for virtual-host routing.
+func resolveEndpoint(endpoint string) (string, string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", "", err
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return "", "", fmt.Errorf("missing host in endpoint %q", endpoint)
+	}
+	if net.ParseIP(host) != nil {
+		return endpoint, "", nil
+	}
+	addresses, err := net.LookupHost(host)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve %q: %w", host, err)
+	}
+	if len(addresses) == 0 {
+		return "", "", fmt.Errorf("resolve %q: no addresses", host)
+	}
+	parsed.Host = net.JoinHostPort(addresses[0], parsed.Port())
+	return parsed.String(), parsed.Host, nil
 }
 
 func cloneParams(in map[string]string) map[string]string {
@@ -544,25 +609,25 @@ func heartbeatParams(n *NacosClient) map[string]string {
 }
 func decodeInstances(version string, body []byte, target *InstanceResp) error {
 	if normalizeVersion(version) == "v1" {
-		return json.Unmarshal(body, target)
+		return stdjson.Unmarshal(body, target)
 	}
 	var response struct {
 		Code    int                `json:"code"`
 		Message string             `json:"message"`
 		Data    stdjson.RawMessage `json:"data"`
 	}
-	if err := json.Unmarshal(body, &response); err != nil {
+	if err := stdjson.Unmarshal(body, &response); err != nil {
 		return err
 	}
 	if response.Code != 0 {
 		return fmt.Errorf("nacos: %s", response.Message)
 	}
 	if normalizeVersion(version) == "v2" {
-		return json.Unmarshal(response.Data, target)
+		return stdjson.Unmarshal(response.Data, target)
 	}
 	wrapped := append([]byte(`{"hosts":`), response.Data...)
 	wrapped = append(wrapped, '}')
-	return json.Unmarshal(wrapped, target)
+	return stdjson.Unmarshal(wrapped, target)
 }
 func (n *NacosClient) login(server, port string) string {
 	username := n.conf.String("go.nacos.username")
@@ -573,21 +638,22 @@ func (n *NacosClient) login(server, port string) string {
 	if n.ver == "v3" {
 		path = "/nacos/v3/auth/user/login"
 	}
-	resp, err := grequests.Post(fmt.Sprintf("http://%s:%s%s", strings.TrimSpace(server), strings.TrimSpace(port), path), grequests.FromRequestOptions(&grequests.RequestOptions{Data: map[string]string{"username": username, "password": n.conf.String("go.nacos.password")}}))
-	if err != nil || resp == nil || !resp.Ok {
+	loginClient := &NacosClient{headers: n.headers}
+	status, body, err := loginClient.doRequest(http.MethodPost, fmt.Sprintf("http://%s:%s%s", strings.TrimSpace(server), strings.TrimSpace(port), path), map[string]string{"username": username, "password": n.conf.String("go.nacos.password")})
+	if err != nil || status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return ""
 	}
 	var result struct {
 		AccessToken string `json:"accessToken"`
 	}
-	if resp.JSON(&result) != nil {
+	if stdjson.Unmarshal(body, &result) != nil {
 		return ""
 	}
 	return result.AccessToken
 }
 
 func toJSON(o any) string {
-	j, err := json.Marshal(o)
+	j, err := stdjson.Marshal(o)
 	if err != nil {
 		return "{}"
 	} else {
