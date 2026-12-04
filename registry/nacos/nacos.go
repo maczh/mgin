@@ -322,7 +322,7 @@ func clampBeatInterval(interval time.Duration) time.Duration {
 // errors must be treated as a failed heartbeat.
 func (n *NacosClient) heartbeat() (time.Duration, error) {
 	// v3 exposes instance renewal; v1/v2 use the SDK-compatible beat API.
-	if n.ver == "v3" {
+	if n.ver == "v3" || n.isMSE() {
 		return n.renewByInstance()
 	}
 	method, path := http.MethodPut, "/beat"
