@@ -204,13 +204,13 @@ func (n *NacosClient) doRequest(method, path string, params map[string]string) (
 		endpoint := endpoints[(start+i)%len(endpoints)]
 		status, body, err := n.doRequestURL(method, endpoint+path, params)
 		if err != nil {
-			logger.Debug(fmt.Sprintf("Nacos请求失败 method=%s path=%s endpoint=%s err=%s",
+			logger.Error(fmt.Sprintf("Nacos请求失败 method=%s path=%s endpoint=%s err=%s",
 				method, path, endpoint, err.Error()))
 			lastStatus, lastBody, lastErr = 0, nil, err
 			continue
 		}
 		if (status == http.StatusUnauthorized || status == http.StatusForbidden) && n.canRelogin() {
-			logger.Debug(fmt.Sprintf("Nacos请求鉴权失败，尝试重新登录 method=%s path=%s endpoint=%s status=%d",
+			logger.Error(fmt.Sprintf("Nacos请求鉴权失败，尝试重新登录 method=%s path=%s endpoint=%s status=%d",
 				method, path, endpoint, status))
 			if n.relogin() {
 				// 重新登录后替换请求里携带的旧 accessToken/AK 签名。
@@ -228,7 +228,7 @@ func (n *NacosClient) doRequest(method, path string, params map[string]string) (
 			n.setCurrentEndpoint(endpoint)
 			return status, body, nil
 		}
-		logger.Debug(fmt.Sprintf("Nacos请求返回非2xx响应 method=%s path=%s endpoint=%s status=%d body=%s",
+		logger.Error(fmt.Sprintf("Nacos请求返回非2xx响应 method=%s path=%s endpoint=%s status=%d body=%s",
 			method, path, endpoint, status, truncateLog(body, 256)))
 		lastStatus, lastBody, lastErr = status, body, nil
 	}
@@ -290,11 +290,11 @@ func (w *nacosHeartbeatWorker) Start(nc *NacosClient) {
 				}
 			}
 			// 即使日志级别过滤了 DBG，也保证每分钟至少有一条“心跳正常”记录。
-			if w.lastLog.IsZero() || time.Since(w.lastLog) >= time.Minute {
-				logger.Info(fmt.Sprintf("Nacos心跳正常 service=%s ip=%s:%s period=%s",
-					nc.param["serviceName"], nc.param["ip"], nc.param["port"], w.period))
-				w.lastLog = time.Now()
-			}
+			// if w.lastLog.IsZero() || time.Since(w.lastLog) >= time.Minute {
+			// logger.Info(fmt.Sprintf("Nacos心跳正常 service=%s ip=%s:%s period=%s",
+			// nc.param["serviceName"], nc.param["ip"], nc.param["port"], w.period))
+			// w.lastLog = time.Now()
+			// }
 		}
 	}
 }
@@ -317,7 +317,7 @@ func (n *NacosClient) heartbeat() (time.Duration, error) {
 	// 固定返回 403 code=10001 "No identity info in request"；该接口只适用于
 	// 自建 Nacos。MSE 下改用实例接口续约：重新注册会把实例的 lastBeat 刷新
 	// 到当前时间，临时实例不会过期，而且注册接口的鉴权已验证可用。
-	if n.ver == "v3" || n.isMSE() {
+	if n.ver == "v3" {
 		return n.renewByInstance()
 	}
 	method, path := http.MethodPut, "/beat"
@@ -327,9 +327,9 @@ func (n *NacosClient) heartbeat() (time.Duration, error) {
 	if pathLabel == "" {
 		pathLabel = "<instance>"
 	}
-	// logger.Debug(fmt.Sprintf("Nacos心跳请求 method=%s path=%s endpoint=%s ver=%s mse=%t auth=%s service=%s ip=%s:%s",
-	// method, pathLabel, n.currentEndpoint(), n.ver, n.isMSE(), n.authMode(),
-	// n.param["serviceName"], n.param["ip"], n.param["port"]))
+	logger.Debug(fmt.Sprintf("Nacos心跳请求 method=%s path=%s endpoint=%s ver=%s mse=%t auth=%s service=%s ip=%s:%s",
+		method, pathLabel, n.currentEndpoint(), n.ver, n.isMSE(), n.authMode(),
+		n.param["serviceName"], n.param["ip"], n.param["port"]))
 	status, body, err := n.doRequest(method, path, params)
 	if err != nil {
 		logger.Error(fmt.Sprintf("Nacos心跳请求失败 endpoint=%s err=%s", n.currentEndpoint(), err.Error()))
@@ -349,8 +349,8 @@ func (n *NacosClient) heartbeat() (time.Duration, error) {
 			interval = time.Duration(beat.ClientBeatInterval) * time.Millisecond
 		}
 	}
-	// logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d interval=%s body=%s",
-	// n.currentEndpoint(), status, interval, truncateLog(body, 512)))
+	logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d interval=%s body=%s",
+		n.currentEndpoint(), status, interval, truncateLog(body, 512)))
 	return interval, nil
 }
 
@@ -367,14 +367,16 @@ func (n *NacosClient) renewByInstance() (time.Duration, error) {
 		n.param["serviceName"], n.param["ip"], n.param["port"]))
 	status, body, err := n.doRequest(http.MethodPost, "", params)
 	if err != nil {
-		logger.Debug(fmt.Sprintf("Nacos心跳请求失败 endpoint=%s err=%s", n.currentEndpoint(), err.Error()))
+		logger.Error(fmt.Sprintf("Nacos心跳请求失败 endpoint=%s err=%s", n.currentEndpoint(), err.Error()))
 		return 0, err
 	}
 	if err := n.checkNamingResponse(status, body); err != nil {
-		logger.Debug(fmt.Sprintf("Nacos心跳响应异常 endpoint=%s status=%d body=%s",
+		logger.Error(fmt.Sprintf("Nacos心跳响应异常 endpoint=%s status=%d body=%s",
 			n.currentEndpoint(), status, truncateLog(body, 512)))
 		return 0, err
 	}
+	logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d body=%s",
+		n.currentEndpoint(), status, truncateLog(body, 512)))
 	return 0, nil
 }
 
