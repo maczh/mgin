@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/knadh/koanf"
 	"github.com/knadh/koanf/parsers/yaml"
@@ -67,9 +68,8 @@ func TestHeartbeatResponseCodes(t *testing.T) {
 	}
 }
 
-func TestMSEHeartbeatRenewsByInstance(t *testing.T) {
-	// MSE 的 RAM 鉴权会以 403 "No identity info in request" 拒绝 /beat，因此
-	// MSE 实例必须通过注册接口续约。
+func TestMSEHeartbeatUsesSDKBeatAPI(t *testing.T) {
+	// The SDK uses the v1 naming heartbeat API, including on Nacos 2.x.
 	var method, path, formService, formAK, formSignature string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method, path = r.Method, r.URL.Path
@@ -77,7 +77,7 @@ func TestMSEHeartbeatRenewsByInstance(t *testing.T) {
 		formService = r.PostForm.Get("serviceName")
 		formAK = r.PostForm.Get("ak")
 		formSignature = r.PostForm.Get("signature")
-		_, _ = w.Write([]byte(`{"code":0,"message":"success"}`))
+		_, _ = w.Write([]byte(`{"code":10200,"clientBeatInterval":5000}`))
 	}))
 	defer srv.Close()
 
@@ -102,13 +102,13 @@ func TestMSEHeartbeatRenewsByInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
-	if method != http.MethodPost || path != "/nacos/v2/ns/instance" {
+	if method != http.MethodPut || path != "/nacos/v1/ns/instance/beat" {
 		t.Fatalf("heartbeat request = %s %s", method, path)
 	}
-	if formService != "svc" || formAK != "ak" || formSignature == "" {
+	if formService != "G@@svc" || formAK != "ak" || formSignature == "" {
 		t.Fatalf("renew body service=%q ak=%q signature=%q", formService, formAK, formSignature)
 	}
-	if interval != 0 {
+	if interval != 5*time.Second {
 		t.Fatalf("interval = %s", interval)
 	}
 }

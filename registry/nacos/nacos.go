@@ -202,7 +202,15 @@ func (n *NacosClient) doRequest(method, path string, params map[string]string) (
 	var lastErr error
 	for i := 0; i < len(endpoints); i++ {
 		endpoint := endpoints[(start+i)%len(endpoints)]
-		status, body, err := n.doRequestURL(method, endpoint+path, params)
+		requestEndpoint := endpoint
+		// Nacos 2.x still exposes HTTP heartbeats through the v1 naming API.
+		if path == "/beat" {
+			requestEndpoint = strings.TrimSuffix(endpoint, "/v2/ns/instance")
+			if requestEndpoint != endpoint {
+				requestEndpoint += "/v1/ns/instance"
+			}
+		}
+		status, body, err := n.doRequestURL(method, requestEndpoint+path, params)
 		if err != nil {
 			logger.Error(fmt.Sprintf("Nacos请求失败 method=%s path=%s endpoint=%s err=%s",
 				method, path, endpoint, err.Error()))
@@ -217,7 +225,7 @@ func (n *NacosClient) doRequest(method, path string, params map[string]string) (
 				if params != nil {
 					n.authorize(params)
 				}
-				status, body, err = n.doRequestURL(method, endpoint+path, params)
+				status, body, err = n.doRequestURL(method, requestEndpoint+path, params)
 				if err != nil {
 					lastStatus, lastBody, lastErr = 0, nil, err
 					continue
@@ -313,23 +321,20 @@ func clampBeatInterval(interval time.Duration) time.Duration {
 // when the request itself was sent successfully, so both transport and status
 // errors must be treated as a failed heartbeat.
 func (n *NacosClient) heartbeat() (time.Duration, error) {
-	// MSE 的 RAM(AK/SK) 鉴权过滤器不识别 /beat 请求上的 ak/data/signature，
-	// 固定返回 403 code=10001 "No identity info in request"；该接口只适用于
-	// 自建 Nacos。MSE 下改用实例接口续约：重新注册会把实例的 lastBeat 刷新
-	// 到当前时间，临时实例不会过期，而且注册接口的鉴权已验证可用。
+	// v3 exposes instance renewal; v1/v2 use the SDK-compatible beat API.
 	if n.ver == "v3" {
 		return n.renewByInstance()
 	}
 	method, path := http.MethodPut, "/beat"
 	params := heartbeatParams(n)
 	n.authorize(params)
-	pathLabel := path
-	if pathLabel == "" {
-		pathLabel = "<instance>"
-	}
-	logger.Debug(fmt.Sprintf("Nacos心跳请求 method=%s path=%s endpoint=%s ver=%s mse=%t auth=%s service=%s ip=%s:%s",
-		method, pathLabel, n.currentEndpoint(), n.ver, n.isMSE(), n.authMode(),
-		n.param["serviceName"], n.param["ip"], n.param["port"]))
+	// 	pathLabel := path
+	// 	if pathLabel == "" {
+	// 		pathLabel = "<instance>"
+	// 	}
+	// // 	logger.Debug(fmt.Sprintf("Nacos心跳请求 method=%s path=%s endpoint=%s ver=%s mse=%t auth=%s service=%s ip=%s:%s",
+	// // 		method, pathLabel, n.currentEndpoint(), n.ver, n.isMSE(), n.authMode(),
+	// // 		n.param["serviceName"], n.param["ip"], n.param["port"]))
 	status, body, err := n.doRequest(method, path, params)
 	if err != nil {
 		logger.Error(fmt.Sprintf("Nacos心跳请求失败 endpoint=%s err=%s", n.currentEndpoint(), err.Error()))
@@ -349,8 +354,8 @@ func (n *NacosClient) heartbeat() (time.Duration, error) {
 			interval = time.Duration(beat.ClientBeatInterval) * time.Millisecond
 		}
 	}
-	logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d interval=%s body=%s",
-		n.currentEndpoint(), status, interval, truncateLog(body, 512)))
+	// 	logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d interval=%s body=%s",
+	// 		n.currentEndpoint(), status, interval, truncateLog(body, 512)))
 	return interval, nil
 }
 
@@ -362,9 +367,9 @@ func (n *NacosClient) renewByInstance() (time.Duration, error) {
 	params := cloneParams(n.param)
 	params["heartBeat"] = "true"
 	n.authorize(params)
-	logger.Debug(fmt.Sprintf("Nacos心跳请求 method=POST path=<instance> endpoint=%s ver=%s mse=%t auth=%s service=%s ip=%s:%s",
-		n.currentEndpoint(), n.ver, n.isMSE(), n.authMode(),
-		n.param["serviceName"], n.param["ip"], n.param["port"]))
+	// 	logger.Debug(fmt.Sprintf("Nacos心跳请求 method=POST path=<instance> endpoint=%s ver=%s mse=%t auth=%s service=%s ip=%s:%s",
+	// 		n.currentEndpoint(), n.ver, n.isMSE(), n.authMode(),
+	// 		n.param["serviceName"], n.param["ip"], n.param["port"]))
 	status, body, err := n.doRequest(http.MethodPost, "", params)
 	if err != nil {
 		logger.Error(fmt.Sprintf("Nacos心跳请求失败 endpoint=%s err=%s", n.currentEndpoint(), err.Error()))
@@ -375,8 +380,8 @@ func (n *NacosClient) renewByInstance() (time.Duration, error) {
 			n.currentEndpoint(), status, truncateLog(body, 512)))
 		return 0, err
 	}
-	logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d body=%s",
-		n.currentEndpoint(), status, truncateLog(body, 512)))
+	// 	logger.Debug(fmt.Sprintf("Nacos心跳响应 endpoint=%s status=%d body=%s",
+	// 		n.currentEndpoint(), status, truncateLog(body, 512)))
 	return 0, nil
 }
 
