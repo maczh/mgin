@@ -1,6 +1,9 @@
 package dao
 
-import "gorm.io/gorm"
+import (
+	"gorm.io/gorm"
+	"time"
+)
 
 // Dao[E] 是 mgin v2 扩展后的泛型 DAO 接口。
 //
@@ -19,4 +22,16 @@ type Dao[E any] interface {
 	Update(entity *E) error
 	Delete(entity *E) error
 	Count() (int64, error)
+}
+
+type IDbCache interface {
+	Add(tableName string, key any, value any, lifeSpan time.Duration)
+	Value(key any) (any, bool)
+	IsExist(key any) bool
+	Clear(tableName string) bool
+	Get(key any) (any, bool)
+	Set(key any, value any, duration time.Duration)
+	Range(f func(key, value any) bool)
+	Delete(key any)
+	Close()
 }

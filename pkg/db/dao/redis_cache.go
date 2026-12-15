@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/go-redis/redis/v7"
-	cacheStore "github.com/maczh/mgin/v2/pkg/cache"
 )
 
 // RedisCache adapts a go-redis client to the cache store used by MySQLDao.
@@ -17,11 +16,21 @@ func NewRedisCache(client redis.UniversalClient) *RedisCache {
 	return &RedisCache{Client: client}
 }
 
-func (c *RedisCache) Add(key interface{}, value interface{}, lifeSpan time.Duration) {
+func (c *RedisCache) Add(tableName string, key interface{}, value interface{}, lifeSpan time.Duration) {
 	if c == nil {
 		return
 	}
-	c.Set(key, value, lifeSpan)
+	if c.Client == nil {
+		return
+	}
+	data, err := cacheBytes(value)
+	if err != nil {
+		return
+	}
+	cacheKey := redisKey(key)
+	if err = c.Client.Set(cacheKey, data, lifeSpan).Err(); err == nil {
+		_ = c.Client.SAdd(cacheKeysKey(tableName), cacheKey).Err()
+	}
 }
 
 func (c *RedisCache) Value(key interface{}) (interface{}, bool) {
@@ -39,21 +48,25 @@ func (c *RedisCache) IsExist(key interface{}) bool {
 	return ok
 }
 
-func (c *RedisCache) Clear() bool {
-	if c == nil {
+func (c *RedisCache) Clear(tableName string) bool {
+	if c == nil || c.Client == nil {
 		return false
 	}
-	if c.Client == nil {
+	indexKey := cacheKeysKey(tableName)
+	keys, err := c.Client.SMembers(indexKey).Result()
+	if err != nil {
 		return false
 	}
-	return c.Client.FlushDB().Err() == nil
+	if len(keys) > 0 {
+		if err = c.Client.Del(keys...).Err(); err != nil {
+			return false
+		}
+	}
+	return c.Client.Del(indexKey).Err() == nil
 }
 
 func (c *RedisCache) Get(key interface{}) (interface{}, bool) {
-	if c == nil {
-		return nil, false
-	}
-	if c.Client == nil {
+	if c == nil || c.Client == nil {
 		return nil, false
 	}
 	value, err := c.Client.Get(redisKey(key)).Result()
@@ -64,10 +77,7 @@ func (c *RedisCache) Get(key interface{}) (interface{}, bool) {
 }
 
 func (c *RedisCache) Set(key interface{}, value interface{}, duration time.Duration) {
-	if c == nil {
-		return
-	}
-	if c.Client == nil {
+	if c == nil || c.Client == nil {
 		return
 	}
 	data, err := cacheBytes(value)
@@ -126,4 +136,6 @@ func cacheBytes(value interface{}) ([]byte, error) {
 	return json.Marshal(value)
 }
 
-var _ cacheStore.ICache = (*RedisCache)(nil)
+func cacheKeysKey(tableName string) string {
+	return "mgin:dbcache:cacheKey:" + tableName
+}

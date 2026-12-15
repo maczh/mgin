@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	cacheStore "github.com/maczh/mgin/v2/pkg/cache"
 	"github.com/maczh/mgin/v2/pkg/db"
 	"github.com/maczh/mgin/v2/pkg/models"
 	"github.com/sadlil/gologger"
@@ -36,7 +35,7 @@ type QueryOption struct {
 // CacheConfig controls result caching for the DAO query methods.
 type CacheConfig struct {
 	Enabled bool
-	Store   cacheStore.ICache
+	Store   IDbCache
 	TTL     time.Duration
 	Prefix  string
 }
@@ -203,7 +202,8 @@ func (m *MySQLDao[E]) loadCached(key string, target interface{}) bool {
 	if !m.cacheEnabled() {
 		return false
 	}
-	value, ok := m.cache.Store.Get(key)
+	store := m.cache.Store
+	value, ok := store.Get(key)
 	if !ok {
 		return false
 	}
@@ -224,21 +224,20 @@ func (m *MySQLDao[E]) storeCached(key string, value interface{}) {
 	}
 	data, err := json.Marshal(value)
 	if err == nil {
-		m.cache.Store.Set(key, data, m.cache.TTL)
+		m.cache.Store.Add(m.cacheTableName(), key, data, m.cache.TTL)
 	}
 }
 
+func (m *MySQLDao[E]) cacheTableName() string {
+	var entity E
+	return entity.TableName()
+}
+
 func (m *MySQLDao[E]) clearCache() {
-	if m.tx != nil || !m.cacheEnabled() {
+	if !m.cacheEnabled() {
 		return
 	}
-	prefix := m.cacheTablePrefix()
-	m.cache.Store.Range(func(key, _ interface{}) bool {
-		if keyText, ok := key.(string); ok && strings.HasPrefix(keyText, prefix) {
-			m.cache.Store.Delete(key)
-		}
-		return true
-	})
+	_ = m.cache.Store.Clear(m.cacheTableName())
 }
 
 // Where mysql动态查询数据
@@ -253,7 +252,7 @@ func (m *MySQLDao[E]) Where(query interface{}, args ...interface{}) *gorm.DB {
 }
 
 func (m *MySQLDao[E]) whereCacheKey(op string, query interface{}, args ...interface{}) (string, bool) {
-	if m == nil || m.tx != nil {
+	if m == nil {
 		return "", false
 	}
 	return m.cacheKey(op, struct {
