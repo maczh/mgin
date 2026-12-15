@@ -36,7 +36,7 @@ type QueryOption struct {
 // CacheConfig controls result caching for the DAO query methods.
 type CacheConfig struct {
 	Enabled bool
-	Store   cacheStore.ICache
+	Store   interface{}
 	TTL     time.Duration
 	Prefix  string
 }
@@ -205,7 +205,26 @@ func (m *MySQLDao[E]) loadCached(key string, target interface{}) bool {
 	if !m.cacheEnabled() {
 		return false
 	}
-	value, ok := m.cache.Store.Get(key)
+	store, ok := m.cache.Store.(cacheStore.ICache)
+	if !ok {
+		if redisCache, redisOK := m.cache.Store.(*RedisCache); redisOK {
+			value, found := redisCache.Get(key)
+			if !found {
+				return false
+			}
+			data, dataOK := value.([]byte)
+			if !dataOK {
+				text, textOK := value.(string)
+				if !textOK {
+					return false
+				}
+				data = []byte(text)
+			}
+			return json.Unmarshal(data, target) == nil
+		}
+		return false
+	}
+	value, ok := store.Get(key)
 	if !ok {
 		return false
 	}
@@ -226,21 +245,40 @@ func (m *MySQLDao[E]) storeCached(key string, value interface{}) {
 	}
 	data, err := json.Marshal(value)
 	if err == nil {
-		m.cache.Store.Set(key, data, m.cache.TTL)
+		if redisCache, ok := m.cache.Store.(*RedisCache); ok {
+			redisCache.Add(m.cacheTableName(), key, data, m.cache.TTL)
+			return
+		}
+		if store, ok := m.cache.Store.(cacheStore.ICache); ok {
+			store.Set(key, data, m.cache.TTL)
+		}
 	}
+}
+
+func (m *MySQLDao[E]) cacheTableName() string {
+	var entity E
+	return entity.TableName()
 }
 
 func (m *MySQLDao[E]) clearCache() {
 	if !m.cacheEnabled() {
 		return
 	}
-	prefix := m.cacheTablePrefix()
-	m.cache.Store.Range(func(key, _ interface{}) bool {
-		if keyText, ok := key.(string); ok && strings.HasPrefix(keyText, prefix) {
-			m.cache.Store.Delete(key)
-		}
-		return true
-	})
+	if redisCache, ok := m.cache.Store.(*RedisCache); ok {
+		_ = redisCache.Clear(m.cacheTableName())
+		return
+	}
+	// store, ok := m.cache.Store.(cacheStore.ICache)
+	// if !ok {
+	// 	return
+	// }
+	// prefix := m.cacheTablePrefix()
+	// store.Range(func(key, _ interface{}) bool {
+	// 	if keyText, ok := key.(string); ok && strings.HasPrefix(keyText, prefix) {
+	// 		store.Delete(key)
+	// 	}
+	// 	return true
+	// })
 }
 
 // Where mysql动态查询数据
