@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	cacheStore "github.com/maczh/mgin/cache"
 	"github.com/maczh/mgin/db"
 	"github.com/maczh/mgin/models"
 	"github.com/sadlil/gologger"
@@ -36,7 +35,7 @@ type QueryOption struct {
 // CacheConfig controls result caching for the DAO query methods.
 type CacheConfig struct {
 	Enabled bool
-	Store   interface{}
+	Store   IDbCache
 	TTL     time.Duration
 	Prefix  string
 }
@@ -205,25 +204,7 @@ func (m *MySQLDao[E]) loadCached(key string, target interface{}) bool {
 	if !m.cacheEnabled() {
 		return false
 	}
-	store, ok := m.cache.Store.(cacheStore.ICache)
-	if !ok {
-		if redisCache, redisOK := m.cache.Store.(*RedisCache); redisOK {
-			value, found := redisCache.Get(key)
-			if !found {
-				return false
-			}
-			data, dataOK := value.([]byte)
-			if !dataOK {
-				text, textOK := value.(string)
-				if !textOK {
-					return false
-				}
-				data = []byte(text)
-			}
-			return json.Unmarshal(data, target) == nil
-		}
-		return false
-	}
+	store := m.cache.Store
 	value, ok := store.Get(key)
 	if !ok {
 		return false
@@ -245,13 +226,7 @@ func (m *MySQLDao[E]) storeCached(key string, value interface{}) {
 	}
 	data, err := json.Marshal(value)
 	if err == nil {
-		if redisCache, ok := m.cache.Store.(*RedisCache); ok {
-			redisCache.Add(m.cacheTableName(), key, data, m.cache.TTL)
-			return
-		}
-		if store, ok := m.cache.Store.(cacheStore.ICache); ok {
-			store.Set(key, data, m.cache.TTL)
-		}
+		m.cache.Store.Add(m.cacheTableName(), key, data, m.cache.TTL)
 	}
 }
 
@@ -264,10 +239,7 @@ func (m *MySQLDao[E]) clearCache() {
 	if !m.cacheEnabled() {
 		return
 	}
-	if redisCache, ok := m.cache.Store.(*RedisCache); ok {
-		_ = redisCache.Clear(m.cacheTableName())
-		return
-	}
+	_ = m.cache.Store.Clear(m.cacheTableName())
 	// store, ok := m.cache.Store.(cacheStore.ICache)
 	// if !ok {
 	// 	return
