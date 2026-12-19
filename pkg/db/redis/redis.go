@@ -14,6 +14,7 @@ import (
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/maczh/mgin/v2/pkg/logs"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"github.com/maczh/mgin/v2/pkg/utils"
 	"github.com/sadlil/gologger"
 )
@@ -355,7 +356,12 @@ func (r *RedisClient) Check() error {
 	//}
 }
 
-func (r *RedisClient) GetConnection(dbName ...string) (redis.UniversalClient, error) {
+func (r *RedisClient) GetConnection(dbName ...string) (connection redis.UniversalClient, err error) {
+	defer func() {
+		if err != nil {
+			push.Push(err.Error())
+		}
+	}()
 	if r == nil {
 		return nil, errors.New("Redis is nil")
 	}

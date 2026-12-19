@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/maczh/mgin/v2/pkg/logs"
+	"github.com/maczh/mgin/v2/pkg/push"
 )
 
 // Plugin 是 mgin v2 的统一组件契约。
@@ -161,6 +162,7 @@ func InitAll(ctx context.Context) error {
 					firstErr = err
 				}
 				logs.Error("替换插件{}前关闭旧实例失败:{}", item.name, err)
+				push.Push(fmt.Sprintf("替换插件%s前关闭旧实例失败: %s", item.name, err.Error()))
 				continue
 			}
 			mu.Lock()
@@ -173,6 +175,7 @@ func InitAll(ctx context.Context) error {
 		enabled, err := safeEnabled(p)
 		if err != nil {
 			logs.Error("检查插件{}启用状态失败:{}", item.name, err)
+			push.Push(fmt.Sprintf("检查插件%s启用状态失败: %s", item.name, err.Error()))
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -187,6 +190,7 @@ func InitAll(ctx context.Context) error {
 				firstErr = err
 			}
 			logs.Error("初始化插件{}失败:{}", item.name, err)
+			push.Push(fmt.Sprintf("初始化插件%s失败: %s", item.name, err.Error()))
 		} else {
 			mu.Lock()
 			initialized[item.name] = item

@@ -11,6 +11,7 @@ import (
 	"github.com/knadh/koanf"
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/rawbytes"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"github.com/maczh/mgo"
 	"github.com/sadlil/gologger"
 )
@@ -329,7 +330,12 @@ func (m *Mongodb) checkAndReconnectWith(
 	return nil
 }
 
-func (m *Mongodb) GetConnection(dbName ...string) (*mgo.Database, error) {
+func (m *Mongodb) GetConnection(dbName ...string) (connection *mgo.Database, err error) {
+	defer func() {
+		if err != nil {
+			push.Push(err.Error())
+		}
+	}()
 	if m == nil {
 		return nil, errors.New("Mongodb is nil")
 	}

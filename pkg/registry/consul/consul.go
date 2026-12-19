@@ -18,6 +18,7 @@ import (
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/maczh/mgin/v2/pkg/config"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"github.com/maczh/mgin/v2/pkg/utils"
 	"github.com/sadlil/gologger"
 )
@@ -64,10 +65,15 @@ func (c *ConsulClient) Register(etcdConfigData []byte) {
 		c.confData = etcdConfigData
 	}
 	if c.conf == nil {
+		if len(c.confData) == 0 {
+			push.Push("Consul配置错误，无法获取配置地址")
+			return
+		}
 		c.conf = koanf.New(".")
 		err := c.conf.Load(rawbytes.Provider(c.confData), yaml.Parser())
 		if err != nil {
 			logger.Error("Consul 注册中心配置文件解析错误:" + err.Error())
+			push.Push(fmt.Sprintf("Consul注册中心配置文件解析错误: %s", err.Error()))
 			c.conf = nil
 			return
 		}

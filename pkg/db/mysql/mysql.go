@@ -11,6 +11,7 @@ import (
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/maczh/mgin/v2/pkg/logs"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -424,7 +425,12 @@ func (m *MysqlClient) Check() error {
 	return err
 }
 
-func (m *MysqlClient) GetConnection(dbName ...string) (*gorm.DB, error) {
+func (m *MysqlClient) GetConnection(dbName ...string) (connection *gorm.DB, err error) {
+	defer func() {
+		if err != nil {
+			push.Push(err.Error())
+		}
+	}()
 	if m == nil {
 		return nil, ErrClosed
 	}

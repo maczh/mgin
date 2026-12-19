@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/maczh/mgin/v2/pkg/middleware/trace"
+	wecompush "github.com/maczh/mgin/v2/pkg/push"
 )
 
 type Logger struct {
@@ -77,3 +78,6 @@ func Debug(format string, v ...any) { emit("debug", format, v) }
 func Info(format string, v ...any)  { emit("info", format, v) }
 func Warn(format string, v ...any)  { emit("warn", format, v) }
 func Error(format string, v ...any) { emit("error", format, v) }
+
+// Push sends a fault notification to the configured WeCom group bot.
+func Push(format string, v ...any) { wecompush.Push(formatMessage(format, v)) }

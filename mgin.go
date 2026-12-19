@@ -225,6 +225,7 @@ func (m *mgin) checkAll() {
 	for name, err := range healths {
 		if err != nil {
 			logs.Error("{} 连接检查失败:{}", name, err.Error())
+			logs.Push(fmt.Sprintf("%s连接检查失败: %s", name, err.Error()))
 		} else {
 			logs.Info("正在检查{}", name)
 		}

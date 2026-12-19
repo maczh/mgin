@@ -16,6 +16,7 @@ import (
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/maczh/mgin/v2/pkg/cache"
 	"github.com/maczh/mgin/v2/pkg/config"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"github.com/maczh/mgin/v2/pkg/utils"
 	"github.com/sadlil/gologger"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -98,11 +99,16 @@ func (c *EtcdClient) Register(etcdConfigData []byte) {
 	}
 	logger.Debug("etcd配置文件:\n" + string(c.confData))
 	if c.conf == nil {
+		if len(c.confData) == 0 {
+			push.Push("Etcd配置错误，无法获取配置地址")
+			return
+		}
 		var err error
 		c.conf = koanf.New(".")
 		err = c.conf.Load(rawbytes.Provider(c.confData), yaml.Parser())
 		if err != nil {
 			logger.Error("Etcd注册中心配置文件解析错误:" + err.Error())
+			push.Push(fmt.Sprintf("Etcd注册中心配置文件解析错误: %s", err.Error()))
 			c.conf = nil
 			return
 		}
@@ -142,6 +148,7 @@ func (c *EtcdClient) Register(etcdConfigData []byte) {
 		}
 		if len(etcd_urls) == 0 {
 			logger.Error("Etcd 配置缺少有效 server/port")
+			push.Push("Etcd注册中心地址配置为空")
 			return
 		}
 		serverConfig := clientv3.Config{

@@ -16,6 +16,7 @@ import (
 	"github.com/levigross/grequests"
 	"github.com/maczh/mgin/v2/pkg/cache"
 	"github.com/maczh/mgin/v2/pkg/config"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"github.com/sadlil/gologger"
 )
 
@@ -44,10 +45,15 @@ func (c *PolarisClient) Register(registryConfigData []byte) {
 		c.confData = registryConfigData
 	}
 	if c.conf == nil {
+		if len(c.confData) == 0 {
+			push.Push("Polaris配置错误，无法获取配置地址")
+			return
+		}
 		c.conf = koanf.New(".")
 		err := c.conf.Load(rawbytes.Provider(c.confData), yaml.Parser())
 		if err != nil {
 			logger.Error("Polaris 注册中心配置文件解析错误:" + err.Error())
+			push.Push(fmt.Sprintf("Polaris注册中心配置文件解析错误: %s", err.Error()))
 			c.conf = nil
 			return
 		}

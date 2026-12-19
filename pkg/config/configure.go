@@ -146,6 +146,10 @@ type VictoriaLogsConfig struct {
 }
 
 type appLog struct {
+	Wecom struct {
+		Enabled bool   `json:"enabled"`
+		Webhook string `json:"webhook"`
+	} `json:"wecom"`
 	VictoriaLogs VictoriaLogsConfig `json:"victorialogs"`
 
 	RequestTableName string `json:"request" bson:"request"`
@@ -276,6 +280,7 @@ func (c *config) Init(cf string) {
 	c.Log.CallTableName = c.Cnf.String("go.log.call")
 	c.Log.DbName = c.Cnf.String("go.log.dbName")
 	c.Log.Get = c.Cnf.String("go.log.get")
+	c.Cnf.Unmarshal("go.log.wecom", &c.Log.Wecom)
 	c.Log.Req = c.Cnf.String("go.log.req")
 	c.Log.Api = c.Cnf.String("go.log.api")
 	c.Cnf.Unmarshal("go.log.kafka", &c.Log.Kafka)

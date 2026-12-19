@@ -18,6 +18,7 @@ import (
 	"github.com/maczh/mgin/v2/pkg/middleware/trace"
 	"github.com/maczh/mgin/v2/pkg/models"
 	"github.com/maczh/mgin/v2/pkg/otel"
+	"github.com/maczh/mgin/v2/pkg/push"
 	"github.com/maczh/mgin/v2/pkg/registry"
 	"github.com/maczh/mgin/v2/pkg/utils"
 	"github.com/maczh/mgin/v2/pkg/vo"
@@ -164,6 +165,7 @@ func callInternal(ctx context.Context, service, uri string, op *Options) (result
 	if err != nil {
 		// 全部实例熔断：快速失败，避免对已挂掉的下游继续施压（不再回退 v1 随机选实例）。
 		if errors.Is(err, ErrAllInstancesCircuitOpen) {
+			push.Push(fmt.Sprintf("微服务%s调用失败: %s", service, err.Error()))
 			return "", err
 		}
 		// 其它情况（如 GetServices 无可用数据）回落到 v1 单实例路径
@@ -180,7 +182,9 @@ func callInternal(ctx context.Context, service, uri string, op *Options) (result
 		//cache.OnGetCache("service", false).Add(fmt.Sprintf("%s@%s", service, op.Group), host, 5*time.Minute)
 		//subscribeNacos(service, op.Group)
 		//} else {
-		return "", errors.New("微服务获取" + service + "服务主机IP端口失败")
+		err := errors.New("微服务获取" + service + "服务主机IP端口失败")
+		push.Push(fmt.Sprintf("%s", err.Error()))
+		return "", err
 	}
 	if op.Files != nil && len(op.Files) > 0 {
 		op.Protocol = "file"
@@ -216,6 +220,7 @@ func callInternal(ctx context.Context, service, uri string, op *Options) (result
 	}
 	if err != nil {
 		logs.Error("微服务{}请求错误:{}", service, err.Error())
+		push.Push(fmt.Sprintf("微服务%s请求错误: %s", service, err.Error()))
 		if op.Retry {
 			op.Retry = false
 			return callInternal(ctx, service, uri, op)
@@ -226,7 +231,9 @@ func callInternal(ctx context.Context, service, uri string, op *Options) (result
 		return "", err
 	}
 	if resp == nil {
-		return "", errors.New("empty response from request transport")
+		err := errors.New("empty response from request transport")
+		push.Push(fmt.Sprintf("微服务%s请求错误: %s", service, err.Error()))
+		return "", err
 	}
 	logs.Debug("微服务{}返回结果:{}", service, resp.String())
 	return resp.String(), nil
