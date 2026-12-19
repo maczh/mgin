@@ -21,7 +21,7 @@ func Push(message string) {
 	if !ok {
 		file = "unknown"
 	}
-	payload := map[string]any{"msgtype": "markdown_v2", "markdown_v2": map[string]string{"content": "### " + cfg.App.Name + "系统故障\n\n| 时间 | " + time.Now().Format("2006-01-02 15:04:05") + " |\n| 定位 | " + file + ":" + strconv.Itoa(line) + " |\n| 内容 | " + message + " |"}}
+	payload := map[string]any{"msgtype": "markdown_v2", "markdown_v2": map[string]string{"content": "### " + cfg.App.Name + "系统故障\n---\n| 字段 | 值 |\n| :----- | ------: |\n| 时间 | " + time.Now().Format("2006-01-02 15:04:05") + " |\n| 定位 | " + file + ":" + strconv.Itoa(line) + " |\n| 内容 | " + message + " |"}}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return
