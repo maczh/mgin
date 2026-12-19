@@ -9,6 +9,7 @@ import (
 
 	"github.com/maczh/mgin/config"
 	"github.com/maczh/mgin/logs"
+	"github.com/maczh/mgin/push"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -106,7 +107,12 @@ func (m *Sqlite) Check() error {
 	return nil
 }
 
-func (m *Sqlite) GetConnection() (*gorm.DB, error) {
+func (m *Sqlite) GetConnection() (connection *gorm.DB, err error) {
+	defer func() {
+		if err != nil {
+			push.Push(err.Error())
+		}
+	}()
 	if m == nil {
 		return nil, errors.New("SQLite client is nil")
 	}

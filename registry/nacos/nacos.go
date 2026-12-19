@@ -19,6 +19,7 @@ import (
 
 	"github.com/maczh/mgin/config"
 	"github.com/maczh/mgin/internal/safego"
+	"github.com/maczh/mgin/push"
 	registryModel "github.com/maczh/mgin/registry/model"
 	"github.com/sadlil/gologger"
 
@@ -483,6 +484,7 @@ func (n *NacosClient) init(nacosConfigData []byte) {
 	cfg := config.Current()
 	if len(nacosConfigData) == 0 {
 		logger.Error("Nacos 配置错误，无法获取配置地址")
+		push.Push("Nacos配置错误，无法获取配置地址")
 		return
 	}
 	n.confData = nacosConfigData
@@ -490,6 +492,7 @@ func (n *NacosClient) init(nacosConfigData []byte) {
 	n.conf = koanf.New(".")
 	if err := n.conf.Load(rawbytes.Provider(n.confData), yaml.Parser()); err != nil {
 		logger.Error("Nacos注册中心配置文件解析错误:" + err.Error())
+		push.Push("Nacos注册中心配置文件解析错误: " + err.Error())
 		n.conf = nil
 		return
 	}

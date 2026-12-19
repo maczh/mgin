@@ -17,6 +17,7 @@ import (
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/maczh/mgin/config"
 	"github.com/maczh/mgin/internal/safego"
+	"github.com/maczh/mgin/push"
 	registryModel "github.com/maczh/mgin/registry/model"
 	"github.com/sadlil/gologger"
 )
@@ -48,6 +49,7 @@ func (c *ConsulClient) Register(etcdConfigData []byte) {
 	cfg := config.Current()
 	if etcdConfigData == nil || len(etcdConfigData) == 0 {
 		logger.Error("Consul 配置错误，无法获取配置地址")
+		push.Push("Consul配置错误，无法获取配置地址")
 		return
 	}
 	c.confData = etcdConfigData
@@ -56,6 +58,7 @@ func (c *ConsulClient) Register(etcdConfigData []byte) {
 		err := c.conf.Load(rawbytes.Provider(c.confData), yaml.Parser())
 		if err != nil {
 			logger.Error("Consul 注册中心配置文件解析错误:" + err.Error())
+			push.Push("Consul注册中心配置文件解析错误: " + err.Error())
 			c.conf = nil
 			return
 		}

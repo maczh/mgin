@@ -6,6 +6,7 @@ import (
 	"github.com/knadh/koanf"
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/rawbytes"
+	"github.com/maczh/mgin/push"
 	"github.com/maczh/mgo"
 	"github.com/sadlil/gologger"
 	"strings"
@@ -41,6 +42,7 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 	}
 	if len(mongodbConfigData) == 0 {
 		logger.Error("Mongodb 配置错误，无法获取配置地址")
+		push.Push("MongoDB配置错误，无法获取配置地址")
 		return
 	}
 
@@ -54,6 +56,7 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 	conf := koanf.New(".")
 	if err := conf.Load(rawbytes.Provider(mongodbConfigData), yaml.Parser()); err != nil {
 		logger.Error("MongoDB配置解析错误:" + err.Error())
+		push.Push("MongoDB配置解析错误: " + err.Error())
 		return
 	}
 
@@ -77,6 +80,7 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 			session, err := mgo.DialWithTimeout(uri, 10*time.Second, max)
 			if err != nil {
 				logger.Error(dbName + " MongoDB连接错误:" + err.Error())
+				push.Push(dbName + " MongoDB连接错误: " + err.Error())
 				continue
 			}
 			conns[dbName] = connection{
@@ -91,6 +95,7 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 		conn, err := mgo.DialWithTimeout(uri, 10*time.Second, max)
 		if err != nil {
 			logger.Error("MongoDB连接错误:" + err.Error())
+			push.Push("MongoDB连接错误: " + err.Error())
 			return
 		}
 		conns["0"] = connection{
@@ -219,7 +224,12 @@ func (m *Mongodb) Check() error {
 	return err
 }
 
-func (m *Mongodb) GetConnection(dbName ...string) (*mgo.Database, error) {
+func (m *Mongodb) GetConnection(dbName ...string) (connection *mgo.Database, err error) {
+	defer func() {
+		if err != nil {
+			push.Push(err.Error())
+		}
+	}()
 	if m == nil {
 		return nil, errors.New("MongoDB client is nil")
 	}

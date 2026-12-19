@@ -14,6 +14,7 @@ import (
 	"github.com/maczh/mgin/job"
 	"github.com/maczh/mgin/logs"
 	"github.com/maczh/mgin/middleware/postlog"
+	"github.com/maczh/mgin/push"
 	"github.com/maczh/mgin/registry"
 	"github.com/sadlil/gologger"
 )
@@ -163,10 +164,16 @@ func initResources(m *mgin) {
 	// configured listener successfully.
 
 	if strings.Contains(configs, "mysql") {
-		db.Mysql.Init(cfg.GetConfigData(cfg.Config.Prefix.Mysql))
+		if err := db.Mysql.InitWithError(cfg.GetConfigData(cfg.Config.Prefix.Mysql)); err != nil {
+			logs.Error("MySQL初始化失败: {}", err)
+			push.Push(err.Error())
+		}
 	}
 	if strings.Contains(configs, "sqlite") {
-		db.Sqlite.Init(cfg.Config.Prefix.Sqlite)
+		if err := db.Sqlite.InitWithError(cfg.Config.Prefix.Sqlite); err != nil {
+			logs.Error("SQLite初始化失败: {}", err)
+			push.Push(err.Error())
+		}
 	}
 	if strings.Contains(configs, "mongodb") {
 		db.Mongo.Init(cfg.GetConfigData(cfg.Config.Prefix.Mongodb))
@@ -196,10 +203,12 @@ func initResources(m *mgin) {
 			data := cfg.GetConfigData(cfg.GetConfigString("go.config.prefix." + name))
 			if data == nil {
 				logs.Error("{}配置错误，无法获取配置地址", name)
+				push.Push(name + "配置错误，无法获取配置地址")
 				continue
 			}
 			if err := callLegacyPlugin(name, "init", func() { pl.InitFunc(data) }); err != nil {
 				logs.Error("{}初始化失败: {}", name, err)
+				push.Push(name + "初始化失败: " + err.Error())
 			}
 		}
 	}
@@ -253,6 +262,7 @@ func (m *mgin) checkAll() {
 		err = db.Mysql.Check()
 		if err != nil {
 			logs.Error("MySQL check failed： {}", err.Error())
+			push.Push(err.Error())
 		}
 	}
 	if strings.Contains(configs, "mongodb") {
@@ -260,6 +270,7 @@ func (m *mgin) checkAll() {
 		err = db.Mongo.Check()
 		if err != nil {
 			logs.Error("MongoDB check failed： {}", err.Error())
+			push.Push(err.Error())
 		}
 	}
 	if strings.Contains(configs, "redis") {
@@ -267,6 +278,7 @@ func (m *mgin) checkAll() {
 		err = db.Redis.Check()
 		if err != nil {
 			logs.Error("Redis check failed： {}", err.Error())
+			push.Push(err.Error())
 		}
 	}
 	if m != nil {
@@ -276,6 +288,7 @@ func (m *mgin) checkAll() {
 				err := callLegacyPluginCheck(dbConfigName, pl.CheckFunc)
 				if err != nil {
 					logs.Error("{}连接检查失败:{}", dbConfigName, err.Error())
+					push.Push(dbConfigName + "连接检查失败: " + err.Error())
 				}
 			}
 		}
