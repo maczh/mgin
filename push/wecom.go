@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/maczh/mgin/config"
@@ -18,6 +19,9 @@ func Push(message string) {
 		return
 	}
 	_, file, line, ok := runtime.Caller(1)
+	if strings.HasSuffix(file, "logger.go") {
+		_, file, line, ok = runtime.Caller(2)
+	}
 	if !ok {
 		file = "unknown"
 	}
