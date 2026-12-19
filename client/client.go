@@ -284,6 +284,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	currentRegistry := registry.GetRegistry()
 	if currentRegistry == nil {
 		err := errors.New("服务注册中心未初始化")
+		logs.Push("微服务{}获取失败: {}", service, err.Error())
 		if op.Fallback != nil {
 			if value, ok := op.Fallback(err); ok {
 				return value, nil
@@ -300,6 +301,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	if host == "" {
 		err := errors.New("微服务获取" + service + "服务主机IP端口失败")
+		logs.Push("{}", err.Error())
 		if op.Fallback != nil {
 			if value, ok := op.Fallback(err); ok {
 				return value, nil
@@ -344,6 +346,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	if err != nil {
 		logs.Error("微服务{}请求错误:{}", service, err.Error())
+		logs.Push("微服务{}请求错误: {}", service, err.Error())
 		if op.Retry && retryableMethod(op.Method) && ctx.Err() == nil {
 			op.Retry = false
 			return call(ctx, service, uri, op)
@@ -360,6 +363,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	if resp == nil {
 		err := errors.New("service returned no response")
+		logs.Push("微服务{}请求错误: {}", service, err.Error())
 		if op.Fallback != nil {
 			if value, ok := op.Fallback(err); ok {
 				return value, nil
@@ -369,6 +373,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	if !resp.Ok {
 		err := &httpStatusError{statusCode: resp.StatusCode}
+		logs.Push("微服务{}请求错误: {}", service, err.Error())
 		// Authentication, authorization and other client-side rejections must
 		// surface to the caller; replaying a stale success would bypass them.
 		if op.Fallback != nil && fallbackEligible(err) {
