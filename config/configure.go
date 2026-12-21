@@ -277,6 +277,9 @@ func (c *config) Init(cf string) {
 	c.Config.Prefix.Consul = c.Cnf.String("go.config.prefix.consul")
 	c.Log.LogDb = c.Cnf.String("go.log.db")
 	c.Log.Wecom.PerMinute = c.Cnf.Int("go.log.wecom.perMinute")
+	if c.Log.Wecom.PerMinute == 0 {
+		c.Log.Wecom.PerMinute = 20
+	}
 	c.Log.Wecom.Enabled = c.Cnf.Bool("go.log.wecom.enabled")
 	c.Log.Wecom.Webhook = c.Cnf.String("go.log.wecom.webhook")
 	c.Log.RequestTableName = c.Cnf.String("go.log.req")
