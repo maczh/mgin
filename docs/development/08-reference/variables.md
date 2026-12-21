@@ -150,6 +150,9 @@ logs.Info("target={}://{}", scheme, host)
 | `log.sink.queue` | int | 100 | 每 handler 队列长度 | 上限 100；代码默认 1024 |
 | `log.sink.workers` | int | 1 | 消费协程 | 强制 1 |
 | `log.sink.shutdown` | int | 3000 | 退出排空超时（ms） | — |
+| `log.wecom.enabled` | bool | false | 开启企业微信推送 | 关闭时智能调用仍记录 |
+| `log.wecom.webhook` | string | 空 | 机器人地址 | 作为密钥管理 |
+| `log.wecom.perMinute` | int | 20 | 单进程每个 Webhook 的智能发送次数上限 | 滚动一分钟，非正数使用默认值 |
 | `log.victorialogs.url` | string | 空 | VL 地址 | 配置错误会在启动时 panic |
 | `log.victorialogs.api_token` | string | 空 | VL token | — |
 | `log.victorialogs.timeout` | int | 0 | 超时（ms） | 0 使用默认 |

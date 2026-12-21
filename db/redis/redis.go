@@ -48,14 +48,14 @@ func (r *RedisClient) Init(redisConfigData []byte) {
 	}
 	if len(redisConfigData) == 0 {
 		logger.Error("Redis 配置错误，无法获取配置地址")
-		push.Push("Redis配置错误，无法获取配置地址")
+		push.SmartErrorPush("Redis配置错误，无法获取配置地址")
 		return
 	}
 
 	conf := koanf.New(".")
 	if err := conf.Load(rawbytes.Provider(redisConfigData), yaml.Parser()); err != nil {
 		logger.Error("Redis配置文件解析错误:" + err.Error())
-		push.Push("Redis配置文件解析错误: " + err.Error())
+		push.SmartErrorPush("Redis配置文件解析错误: " + err.Error())
 		return
 	}
 
@@ -158,13 +158,14 @@ func (r *RedisClient) Init(redisConfigData []byte) {
 		rc := redis.NewUniversalClient(&opts)
 		if err := pingRedis(rc); err != nil {
 			logger.Error(dbName + " Redis连接失败:" + err.Error())
-			push.Push(dbName + " Redis连接失败: " + err.Error())
 			if err.Error() != "ERR SELECT is not allowed in cluster mode" {
+				push.SmartErrorPushWithKey("redis:init:"+dbName, dbName+" Redis连接失败: "+err.Error())
 				_ = rc.Close()
 				continue
 			}
 		}
 		fmt.Printf("%s 连接成功\n", dbName)
+		push.SmartRecoverPush("redis:init:" + dbName)
 		clients[dbName] = rc
 	}
 
@@ -308,8 +309,14 @@ func (r *RedisClient) Check() error {
 
 func (r *RedisClient) GetConnection(dbName ...string) (connection redis.UniversalClient, err error) {
 	defer func() {
+		key := "redis:get"
+		if len(dbName) == 1 && r.IsMultiDB() {
+			key += ":" + dbName[0]
+		}
 		if err != nil {
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey(key, err.Error())
+		} else {
+			push.SmartRecoverPush(key)
 		}
 	}()
 	if r == nil {

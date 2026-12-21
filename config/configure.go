@@ -108,8 +108,9 @@ type VictoriaLogsConfig struct {
 
 type appLog struct {
 	Wecom struct {
-		Enabled bool   `json:"enabled"`
-		Webhook string `json:"webhook"`
+		Enabled   bool   `json:"enabled"`
+		Webhook   string `json:"webhook"`
+		PerMinute int    `json:"perMinute"`
 	} `json:"wecom"`
 	VictoriaLogs VictoriaLogsConfig `json:"victorialogs"`
 
@@ -275,6 +276,7 @@ func (c *config) Init(cf string) {
 	c.Config.Prefix.Etcd = c.Cnf.String("go.config.prefix.etcd")
 	c.Config.Prefix.Consul = c.Cnf.String("go.config.prefix.consul")
 	c.Log.LogDb = c.Cnf.String("go.log.db")
+	c.Log.Wecom.PerMinute = c.Cnf.Int("go.log.wecom.perMinute")
 	c.Log.Wecom.Enabled = c.Cnf.Bool("go.log.wecom.enabled")
 	c.Log.Wecom.Webhook = c.Cnf.String("go.log.wecom.webhook")
 	c.Log.RequestTableName = c.Cnf.String("go.log.req")

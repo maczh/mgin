@@ -166,13 +166,17 @@ func initResources(m *mgin) {
 	if strings.Contains(configs, "mysql") {
 		if err := db.Mysql.InitWithError(cfg.GetConfigData(cfg.Config.Prefix.Mysql)); err != nil {
 			logs.Error("MySQL初始化失败: {}", err)
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey("mysql:init", err.Error())
+		} else {
+			push.SmartRecoverPush("mysql:init")
 		}
 	}
 	if strings.Contains(configs, "sqlite") {
 		if err := db.Sqlite.InitWithError(cfg.Config.Prefix.Sqlite); err != nil {
 			logs.Error("SQLite初始化失败: {}", err)
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey("sqlite:init", err.Error())
+		} else {
+			push.SmartRecoverPush("sqlite:init")
 		}
 	}
 	if strings.Contains(configs, "mongodb") {
@@ -203,12 +207,14 @@ func initResources(m *mgin) {
 			data := cfg.GetConfigData(cfg.GetConfigString("go.config.prefix." + name))
 			if data == nil {
 				logs.Error("{}配置错误，无法获取配置地址", name)
-				push.Push(name + "配置错误，无法获取配置地址")
+				push.SmartErrorPushWithKey("plugin:init:"+name, name+"配置错误，无法获取配置地址")
 				continue
 			}
 			if err := callLegacyPlugin(name, "init", func() { pl.InitFunc(data) }); err != nil {
 				logs.Error("{}初始化失败: {}", name, err)
-				push.Push(name + "初始化失败: " + err.Error())
+				push.SmartErrorPushWithKey("plugin:init:"+name, name+"初始化失败: "+err.Error())
+			} else {
+				push.SmartRecoverPush("plugin:init:" + name)
 			}
 		}
 	}
@@ -262,7 +268,9 @@ func (m *mgin) checkAll() {
 		err = db.Mysql.Check()
 		if err != nil {
 			logs.Error("MySQL check failed： {}", err.Error())
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey("mysql:check", err.Error())
+		} else {
+			push.SmartRecoverPush("mysql:check")
 		}
 	}
 	if strings.Contains(configs, "mongodb") {
@@ -270,7 +278,9 @@ func (m *mgin) checkAll() {
 		err = db.Mongo.Check()
 		if err != nil {
 			logs.Error("MongoDB check failed： {}", err.Error())
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey("mongodb:check", err.Error())
+		} else {
+			push.SmartRecoverPush("mongodb:check")
 		}
 	}
 	if strings.Contains(configs, "redis") {
@@ -278,7 +288,9 @@ func (m *mgin) checkAll() {
 		err = db.Redis.Check()
 		if err != nil {
 			logs.Error("Redis check failed： {}", err.Error())
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey("redis:check", err.Error())
+		} else {
+			push.SmartRecoverPush("redis:check")
 		}
 	}
 	if m != nil {
@@ -288,7 +300,9 @@ func (m *mgin) checkAll() {
 				err := callLegacyPluginCheck(dbConfigName, pl.CheckFunc)
 				if err != nil {
 					logs.Error("{}连接检查失败:{}", dbConfigName, err.Error())
-					push.Push(dbConfigName + "连接检查失败: " + err.Error())
+					push.SmartErrorPushWithKey("plugin:check:"+dbConfigName, dbConfigName+"连接检查失败: "+err.Error())
+				} else {
+					push.SmartRecoverPush("plugin:check:" + dbConfigName)
 				}
 			}
 		}

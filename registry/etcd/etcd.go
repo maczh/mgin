@@ -56,7 +56,7 @@ func (c *EtcdClient) Register(etcdConfigData []byte) {
 	cfg := config.Current()
 	if etcdConfigData == nil || len(etcdConfigData) == 0 {
 		logger.Error("Etcd 配置错误，无法获取配置地址")
-		push.Push("Etcd配置错误，无法获取配置地址")
+		push.SmartErrorPush("Etcd配置错误，无法获取配置地址")
 		return
 	}
 	c.confData = etcdConfigData
@@ -67,7 +67,7 @@ func (c *EtcdClient) Register(etcdConfigData []byte) {
 		err = c.conf.Load(rawbytes.Provider(c.confData), yaml.Parser())
 		if err != nil {
 			logger.Error("Etcd注册中心配置文件解析错误:" + err.Error())
-			push.Push("Etcd注册中心配置文件解析错误: " + err.Error())
+			push.SmartErrorPush("Etcd注册中心配置文件解析错误: " + err.Error())
 			c.conf = nil
 			return
 		}
@@ -108,7 +108,7 @@ func (c *EtcdClient) Register(etcdConfigData []byte) {
 		}
 		if len(etcd_urls) == 0 {
 			logger.Error("Etcd 注册中心地址配置为空")
-			push.Push("Etcd注册中心地址配置为空")
+			push.SmartErrorPush("Etcd注册中心地址配置为空")
 			return
 		}
 		serverConfig := clientv3.Config{

@@ -85,8 +85,11 @@ MGin 提供「一个进程内可完成的微服务底座」：`mgin.NewApp(...)`
 | 24 | 工具集 | `utils` | 代码 | 加密、编码、IP、文件、切片、并发容器等 |
 | 25 | 插件扩展 | `mgin.MGin.Use` / `UsePlugin` | 代码 | 按 `used` 自动初始化外部组件 |
 | 26 | 脚手架 | `cmd/mgin` | 命令行 | 生成 main/router/controller/service/dao/model/conf/Makefile |
+| 27 | 企业微信智能告警 | [push](docs/development/08-reference/api/README.md#企业微信智能告警-push) | `go.log.wecom.enabled` | 按故障标识去重、显式恢复、退避重试、限流及日志查询 |
 
 ### 2.4 当前分支未实现的能力
+
+智能告警的状态和最近 1000 条日志保存在当前进程中。多个实例共用一个 Webhook 时请分配各实例的发送额度。
 
 以下内容出现在 `README_CN.md`、`README_en.md` 或 `application.example.yml` 中，但**本分支没有对应实现**，文档与代码以此表为准：
 
@@ -257,6 +260,8 @@ go:
 | 日志 | `go.logger.level` | error | debug/info/warn/error |
 | | `go.logger.out` / `file` | 空 | 旧式输出：`console`/`file`，文件按天切分 |
 | | `go.logger.outputs[]` | 空 | 新式多目标：`target`(console/file/victorialogs/自定义)、`format`(text/json)、`fields`、`logtext` |
+| 企业微信 | `go.log.wecom.enabled` / `webhook` | false / 空 | 开启推送并设置机器人地址 |
+| | `go.log.wecom.perMinute` | 20 | 智能通知每个 Webhook 滚动一分钟内的发送尝试上限，非正数使用默认值 |
 | 访问日志 | `go.log.req` | 空 | 非空**且** `used` 含 `mongodb` 时才落库 |
 | | `go.log.get` | 空（按 `full` 处理） | GET 响应记录：`full`/`line`（截断 120 字符）/`off` |
 | | `go.log.sink.queue` / `workers` / `shutdown` | 100 / 1 / 3000 | 队列上限、消费协程（强制 1）、关闭超时(ms) |

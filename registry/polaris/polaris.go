@@ -42,7 +42,7 @@ func (c *PolarisClient) Register(registryConfigData []byte) {
 	cfg := config.Current()
 	if registryConfigData == nil || len(registryConfigData) == 0 {
 		logger.Error("Polaris 配置错误，无法获取配置地址")
-		push.Push("Polaris配置错误，无法获取配置地址")
+		push.SmartErrorPush("Polaris配置错误，无法获取配置地址")
 		return
 	}
 	c.confData = registryConfigData
@@ -51,7 +51,7 @@ func (c *PolarisClient) Register(registryConfigData []byte) {
 		err := c.conf.Load(rawbytes.Provider(c.confData), yaml.Parser())
 		if err != nil {
 			logger.Error("Polaris 注册中心配置文件解析错误:" + err.Error())
-			push.Push("Polaris注册中心配置文件解析错误: " + err.Error())
+			push.SmartErrorPush("Polaris注册中心配置文件解析错误: " + err.Error())
 			c.conf = nil
 			return
 		}

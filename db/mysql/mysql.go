@@ -320,8 +320,14 @@ func (m *MysqlClient) Check() error {
 
 func (m *MysqlClient) GetConnection(dbName ...string) (connection *gorm.DB, err error) {
 	defer func() {
+		key := "mysql:get"
+		if len(dbName) == 1 && m.IsMultiDB() {
+			key += ":" + dbName[0]
+		}
 		if err != nil {
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey(key, err.Error())
+		} else {
+			push.SmartRecoverPush(key)
 		}
 	}()
 	if m == nil {

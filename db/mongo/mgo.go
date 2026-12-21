@@ -42,7 +42,7 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 	}
 	if len(mongodbConfigData) == 0 {
 		logger.Error("Mongodb 配置错误，无法获取配置地址")
-		push.Push("MongoDB配置错误，无法获取配置地址")
+		push.SmartErrorPush("MongoDB配置错误，无法获取配置地址")
 		return
 	}
 
@@ -56,7 +56,7 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 	conf := koanf.New(".")
 	if err := conf.Load(rawbytes.Provider(mongodbConfigData), yaml.Parser()); err != nil {
 		logger.Error("MongoDB配置解析错误:" + err.Error())
-		push.Push("MongoDB配置解析错误: " + err.Error())
+		push.SmartErrorPush("MongoDB配置解析错误: " + err.Error())
 		return
 	}
 
@@ -80,9 +80,10 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 			session, err := mgo.DialWithTimeout(uri, 10*time.Second, max)
 			if err != nil {
 				logger.Error(dbName + " MongoDB连接错误:" + err.Error())
-				push.Push(dbName + " MongoDB连接错误: " + err.Error())
+				push.SmartErrorPushWithKey("mongo:init:"+dbName, dbName+" MongoDB连接错误: "+err.Error())
 				continue
 			}
+			push.SmartRecoverPush("mongo:init:" + dbName)
 			conns[dbName] = connection{
 				conn: session,
 				db:   conf.String(fmt.Sprintf("go.data.mongodb.%s.db", dbName)),
@@ -95,9 +96,10 @@ func (m *Mongodb) Init(mongodbConfigData []byte) {
 		conn, err := mgo.DialWithTimeout(uri, 10*time.Second, max)
 		if err != nil {
 			logger.Error("MongoDB连接错误:" + err.Error())
-			push.Push("MongoDB连接错误: " + err.Error())
+			push.SmartErrorPushWithKey("mongo:init:0", "MongoDB连接错误: "+err.Error())
 			return
 		}
+		push.SmartRecoverPush("mongo:init:0")
 		conns["0"] = connection{
 			conn: conn,
 			db:   conf.String("go.data.mongodb.db"),
@@ -207,18 +209,17 @@ func (m *Mongodb) Check() error {
 	}
 	multi = m.multi
 	m.mu.RUnlock()
+	if len(names) == 0 {
+		return errors.New("MongoDB connections are unavailable")
+	}
 	if multi {
 		for _, dbName := range names {
-			err = m.mgoCheck(dbName)
-			if err != nil {
-				logger.Error(dbName + "连接检查失败:" + err.Error())
-				continue
+			if checkErr := m.mgoCheck(dbName); checkErr != nil {
+				err = errors.Join(err, checkErr)
+				logger.Error(dbName + "连接检查失败:" + checkErr.Error())
 			}
 		}
 	} else {
-		if len(names) == 0 {
-			return errors.New("MongoDB connections are unavailable")
-		}
 		err = m.mgoCheck("0")
 	}
 	return err
@@ -226,8 +227,14 @@ func (m *Mongodb) Check() error {
 
 func (m *Mongodb) GetConnection(dbName ...string) (connection *mgo.Database, err error) {
 	defer func() {
+		key := "mongo:get"
+		if len(dbName) == 1 && m.IsMultiDB() {
+			key += ":" + dbName[0]
+		}
 		if err != nil {
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey(key, err.Error())
+		} else {
+			push.SmartRecoverPush(key)
 		}
 	}()
 	if m == nil {

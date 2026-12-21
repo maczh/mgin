@@ -563,3 +563,25 @@ cd cmd && go build -o bin/mgin .
 - `--db` 默认 `mysql`；`sqlite/mongodb/redis/elasticsearch` 只生成子配置，业务层为内存示例；`postgres/clickhouse` 生成不存在的 DAO 类型（不可编译）。
 - 数据层优先级：`mysql > postgres > clickhouse`，多选只取第一个。
 - 生成工程的 `go.mod` 默认依赖最新发布版（离线回退 `v1.25.13-jh`），可用 `--mgin-version` 覆盖。
+
+## 企业微信智能告警 push
+
+导入 `github.com/maczh/mgin/push`。使用 `go.log.wecom.enabled` 和 `go.log.wecom.webhook` 开启推送。
+
+```go
+const key = "mysql:orders"
+if err := db.Ping(); err != nil {
+    push.SmartErrorPush(err.Error(), key)
+} else {
+    push.SmartRecoverPush(key)
+}
+```
+
+- `SmartErrorPush(message string, key ...string)` 接收消息和一个可选的稳定故障标识。也可用 `SmartErrorPushWithKey(key, message string)`。同一标识跨调用位置只告警一次，后续错误更新次数和详情。没有标识时按文件和行号归并，连续 10 分钟无错误后清理，不推断恢复。
+- `SmartRecoverPush(key string)` 在确认恢复时调用。仅对已成功通知的故障发送一次恢复通知。尚未发送的告警会取消，正在发送的告警等待回执后处理。重复成功不产生新消息。
+- `QuerySmartErrorPushLogs() []SmartErrorPushLog` 按时间正序返回最近 1000 条记录的副本。每次智能调用、延期发送、重试和恢复通知都记录。使用 `FilterSmartErrorPushLogs(SmartErrorPushFilter{Key: key, Status: PushFailed, Limit: 50})` 过滤。
+- `Push(message string)` 和 `logs.Push(format string, v ...any)` 保留立即发送行为，不经过智能限流和日志。
+
+首次发送同步执行，HTTP 超时 5 秒。失败后从 5 秒开始指数退避，最大间隔 5 分钟。每个 Webhook 每进程滚动一分钟默认允许 20 次尝试，包括重试和恢复。超额时按故障合并并延期。最多保存 1000 个活动状态，容量不足时先清理失效目标及至少 24 小时无更新的状态，仍满时记录 `state limit`。进程重启清空状态及日志。
+
+微服务调用分开记录服务发现、网络传输和 HTTP 响应故障。HTTP 标识使用请求方法和去除查询串的 URI，建议用 `Options.Path` 传入动态路径参数，保持 URI 模板稳定。

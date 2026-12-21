@@ -423,3 +423,9 @@ func ptr[T any](v T) *T { return &v }
 ```
 
 > `WithContext` 会修改 DAO 自身；示例中新建了 `d`，不要跨请求复用同一个实例再改 ctx。
+
+## 企业微信智能告警（push）
+
+- `SmartErrorPushLog` 包含 `CreatedAt time.Time`、`Key`、`Message`、`File`、`Line`、`Count`、`Recovery`、`Sent`、`Status PushStatus` 和 `Error string`。Count 为本次故障累计出现次数。仅收到企业微信明确成功回执后 Sent 才为 true。
+- `PushStatus` 为字符串类型，取值为 `pending`、`sent`、`failed`、`suppressed`、`disabled`、`missing webhook`、`rate limited` 或 `state limit`。
+- `SmartErrorPushFilter` 支持 `Key string`、`Status PushStatus`、`From` 和 `Until`（time.Time，左闭右开）、`Offset` 和 `Limit`（int，从 0 开始，Limit 为 0 时不限条数）。零值不限制对应条件。

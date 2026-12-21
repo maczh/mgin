@@ -62,6 +62,7 @@ go:
   # ------------------------------------------------------------------
   log:
     wecom:
+      perMinute: 20 # 每进程、每个 Webhook 的智能推送滚动分钟上限
       enabled: false
       webhook: ""
     get: full

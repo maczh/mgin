@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maczh/mgin/push"
 	"github.com/maczh/mgin/registry"
 )
 
@@ -84,5 +85,23 @@ func TestTypedCalls(t *testing.T) {
 	}
 	if got := CallPageT[item]("test", "/page", options()); got.Code != -1 || got.Data != nil {
 		t.Fatalf("page call failure=%+v", got)
+	}
+}
+
+func TestDiscoveryErrorUsesSmartPush(t *testing.T) {
+	old := registry.GetRegistry()
+	registry.SetRegistry(testRegistry{})
+	defer registry.SetRegistry(old)
+	_, err := Call("orders-test", "/", &Options{Method: "GET", Protocol: CONTENT_TYPE_JSON})
+	if err == nil {
+		t.Fatal("expected discovery failure")
+	}
+	logs := push.QuerySmartErrorPushLogs()
+	if len(logs) == 0 {
+		t.Fatal("missing smart push log")
+	}
+	last := logs[len(logs)-1]
+	if last.Message != err.Error() || last.Key != `service:"":"":"orders-test":discovery` {
+		t.Fatalf("log=%+v", last)
 	}
 }

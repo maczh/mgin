@@ -109,8 +109,11 @@ func (m *Sqlite) Check() error {
 
 func (m *Sqlite) GetConnection() (connection *gorm.DB, err error) {
 	defer func() {
+		key := "sqlite:get"
 		if err != nil {
-			push.Push(err.Error())
+			push.SmartErrorPushWithKey(key, err.Error())
+		} else {
+			push.SmartRecoverPush(key)
 		}
 	}()
 	if m == nil {

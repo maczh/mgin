@@ -21,6 +21,7 @@ import (
 	"github.com/maczh/mgin/middleware/trace"
 	"github.com/maczh/mgin/models"
 	"github.com/maczh/mgin/models/vo"
+	"github.com/maczh/mgin/push"
 	"github.com/maczh/mgin/registry"
 	"github.com/maczh/mgin/utils"
 )
@@ -281,10 +282,12 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	host := ""
 	var err error
+	scope := fmt.Sprintf("service:%q:%q:%q", op.Registry, op.Group, service)
+	discoveryKey := scope + ":discovery"
 	currentRegistry := registry.GetRegistry()
 	if currentRegistry == nil {
 		err := errors.New("服务注册中心未初始化")
-		logs.Push("微服务{}获取失败: {}", service, err.Error())
+		push.SmartErrorPush("微服务"+service+"获取失败: "+err.Error(), discoveryKey)
 		if op.Fallback != nil {
 			if value, ok := op.Fallback(err); ok {
 				return value, nil
@@ -301,7 +304,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	if host == "" {
 		err := errors.New("微服务获取" + service + "服务主机IP端口失败")
-		logs.Push("{}", err.Error())
+		push.SmartErrorPush(err.Error(), discoveryKey)
 		if op.Fallback != nil {
 			if value, ok := op.Fallback(err); ok {
 				return value, nil
@@ -309,6 +312,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 		}
 		return "", err
 	}
+	push.SmartRecoverPush(discoveryKey)
 	if op.Files != nil && len(op.Files) > 0 {
 		op.Protocol = "file"
 	}
@@ -344,9 +348,10 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	default:
 		return "", fmt.Errorf("unsupported client protocol %q", op.Protocol)
 	}
+	transportKey := scope + ":transport"
 	if err != nil {
 		logs.Error("微服务{}请求错误:{}", service, err.Error())
-		logs.Push("微服务{}请求错误: {}", service, err.Error())
+		push.SmartErrorPush("微服务"+service+"请求错误: "+err.Error(), transportKey)
 		if op.Retry && retryableMethod(op.Method) && ctx.Err() == nil {
 			op.Retry = false
 			return call(ctx, service, uri, op)
@@ -363,7 +368,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 	}
 	if resp == nil {
 		err := errors.New("service returned no response")
-		logs.Push("微服务{}请求错误: {}", service, err.Error())
+		push.SmartErrorPush("微服务"+service+"请求错误: "+err.Error(), transportKey)
 		if op.Fallback != nil {
 			if value, ok := op.Fallback(err); ok {
 				return value, nil
@@ -371,9 +376,12 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 		}
 		return "", err
 	}
+	push.SmartRecoverPush(transportKey)
+	path, _, _ := strings.Cut(uri, "?")
+	responseKey := scope + ":http:" + op.Method + ":" + path
 	if !resp.Ok {
 		err := &httpStatusError{statusCode: resp.StatusCode}
-		logs.Push("微服务{}请求错误: {}", service, err.Error())
+		push.SmartErrorPush("微服务"+service+"请求错误: "+err.Error(), responseKey)
 		// Authentication, authorization and other client-side rejections must
 		// surface to the caller; replaying a stale success would bypass them.
 		if op.Fallback != nil && fallbackEligible(err) {
@@ -383,6 +391,7 @@ func call(ctx context.Context, service, uri string, op *Options) (result string,
 		}
 		return "", err
 	}
+	push.SmartRecoverPush(responseKey)
 	logs.Debug("微服务{}返回 HTTP {}", service, resp.StatusCode)
 	result = resp.String()
 	logs.Debug("微服务{}返回结果: {}", service, result)

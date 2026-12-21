@@ -69,3 +69,17 @@ func TestVictoriaLogsConfig(t *testing.T) {
 		t.Fatalf("sink=%+v", cfg.Log.Sink)
 	}
 }
+
+func TestWecomConfig(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "application.yml")
+	data := []byte("go:\n  log:\n    wecom:\n      enabled: true\n      webhook: https://example.invalid\n      perMinute: 30\n")
+	if err := os.WriteFile(name, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config{}
+	cfg.Init(name)
+	w := cfg.snapshot().Log.Wecom
+	if !w.Enabled || w.Webhook != "https://example.invalid" || w.PerMinute != 30 {
+		t.Fatal("WeCom config did not decode")
+	}
+}
