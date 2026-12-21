@@ -309,7 +309,7 @@ func (r *RedisClient) Check() error {
 
 func (r *RedisClient) GetConnection(dbName ...string) (connection redis.UniversalClient, err error) {
 	defer func() {
-		key := "redis:get"
+		key := "redis:getConnection"
 		if len(dbName) == 1 && r.IsMultiDB() {
 			key += ":" + dbName[0]
 		}
@@ -341,7 +341,7 @@ func (r *RedisClient) GetConnection(dbName ...string) (connection redis.Universa
 		if !exists {
 			return nil, errors.New("Redis multidb db name invalid")
 		}
-		err := r.redisCheck(dbName[0])
+		err := r.Check()
 		if err != nil {
 			return nil, err
 		}
@@ -351,10 +351,10 @@ func (r *RedisClient) GetConnection(dbName ...string) (connection redis.Universa
 			return nil, errors.New("Redis connection failed.")
 		}
 	} else {
-		//err := r.Check()
-		//if err != nil {
-		//	return nil, errors.New("redis connection failed")
-		//}
+		err := r.Check()
+		if err != nil {
+			return nil, errors.New("redis connection failed")
+		}
 		if exists && client != nil {
 			return client, nil
 		} else {
