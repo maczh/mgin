@@ -227,7 +227,7 @@ func (m *Mongodb) Check() error {
 
 func (m *Mongodb) GetConnection(dbName ...string) (connection *mgo.Database, err error) {
 	defer func() {
-		key := "mongo:get"
+		key := "mongo:getConnection"
 		if len(dbName) == 1 && m.IsMultiDB() {
 			key += ":" + dbName[0]
 		}
