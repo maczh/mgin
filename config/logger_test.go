@@ -54,6 +54,7 @@ func TestVictoriaLogsConfig(t *testing.T) {
         test-certificate
       request: true
       client: true
+      batch_size: 25
       timeout: 1500
 `)
 	if err := os.WriteFile(name, data, 0600); err != nil {
@@ -62,7 +63,7 @@ func TestVictoriaLogsConfig(t *testing.T) {
 	cfg := &config{}
 	cfg.Init(name)
 	v := cfg.Log.VictoriaLogs
-	if v.URL != "https://collector:37624" || v.APIToken != "test-token" || v.APICert != "test-certificate\n" || !v.Request || !v.Client || v.Timeout != 1500 {
+	if v.URL != "https://collector:37624" || v.APIToken != "test-token" || v.APICert != "test-certificate\n" || !v.Request || !v.Client || v.Timeout != 1500 || v.BatchSize != 25 {
 		t.Fatal("VictoriaLogs config did not decode")
 	}
 	if cfg.Log.Sink.Queue != 100 || cfg.Log.Sink.Workers != 1 {

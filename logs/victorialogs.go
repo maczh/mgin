@@ -2,6 +2,7 @@ package logs
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -11,9 +12,11 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maczh/mgin/config"
@@ -50,6 +53,12 @@ type victoriaEvent struct {
 }
 
 type victoriaCollector struct {
+	mu        sync.Mutex
+	batchSize int
+	count     int
+	batch     []byte
+	timer     *time.Timer
+
 	client   *http.Client
 	endpoint string
 	token    string
@@ -110,6 +119,10 @@ func InitVictoriaLogs() error {
 	c := &victoriaCollector{client: &http.Client{Transport: transport, Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		endpoint: strings.TrimRight(cfg.URL, "/") + victoriaOTLPLogsPath, token: cfg.APIToken, app: snap.App.Name}
+	c.batchSize = cfg.BatchSize
+	if c.batchSize <= 0 {
+		c.batchSize = 100
+	}
 	if cfg.HTTPPass != "" {
 		c.username = cfg.HTTPUser
 		if c.username == "" {
@@ -121,7 +134,7 @@ func InitVictoriaLogs() error {
 		h := logsink.NewHandlerFunc(VictoriaLogsTarget, func(e *logsink.Entry) error {
 			return c.write(victoriaEvent{App: c.app, Type: "request", Level: "info", Message: e.Method + " " + e.Uri,
 				Timestamp: e.Time, RequestID: e.RequestId, Fields: e})
-		}).WithClose(func() error { transport.CloseIdleConnections(); return nil })
+		}).WithClose(c.close)
 		if err := logsink.Register(h, logsink.WithQueueSize(snap.Log.Sink.Queue)); err != nil {
 			return err
 		}
@@ -143,7 +156,7 @@ func InitVictoriaLogs() error {
 			}
 			return c.write(victoriaEvent{App: app, Type: kind, Level: r.Level, Message: r.Message,
 				Timestamp: r.Time, RequestID: r.RequestID, Fields: r})
-		}).WithClose(func() error { transport.CloseIdleConnections(); return nil })
+		}).WithClose(c.close)
 		if err := logsink.RegisterRecord(h, logsink.WithQueueSize(snap.Log.Sink.Queue)); err != nil {
 			return err
 		}
@@ -158,9 +171,56 @@ func (c *victoriaCollector) write(e victoriaEvent) error {
 	if e.App == "" {
 		e.App = c.app
 	}
-	data := otlpEncodeRequest(e)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.count == 0 {
+		var timer *time.Timer
+		timer = time.AfterFunc(time.Minute, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			// A stopped timer may already be waiting for the lock.
+			if c.timer != timer {
+				return
+			}
+			if err := c.flushLocked(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+		})
+		c.timer = timer
+	}
+	c.batch = otlpAppendResourceLogs(c.batch, e)
+	c.count++
+	if c.count >= c.batchSize {
+		return c.flushLocked()
+	}
+	return nil
+}
+
+func (c *victoriaCollector) close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	defer c.client.CloseIdleConnections()
+	return c.flushLocked()
+}
+
+func (c *victoriaCollector) flushLocked() error {
+	if c.count == 0 {
+		return nil
+	}
+	c.timer.Stop()
+	data := c.batch
+	c.timer, c.batch, c.count = nil, nil, 0
+
+	var compressed bytes.Buffer
+	zw := gzip.NewWriter(&compressed)
+	if _, err := zw.Write(data); err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
 	for attempt := 0; attempt < 3; attempt++ {
-		req, err := http.NewRequest(http.MethodPost, c.endpoint, bytes.NewReader(data))
+		req, err := http.NewRequest(http.MethodPost, c.endpoint, bytes.NewReader(compressed.Bytes()))
 		if err != nil {
 			return err
 		}
@@ -171,6 +231,7 @@ func (c *victoriaCollector) write(e victoriaEvent) error {
 			req.Header.Set("Authorization", "Bearer "+c.token)
 		}
 		req.Header.Set("Content-Type", otlpContentType)
+		req.Header.Set("Content-Encoding", "gzip")
 		resp, err := c.client.Do(req)
 		if err != nil {
 			return fmt.Errorf("victorialogs: collector request failed: %w", err)
@@ -188,12 +249,12 @@ func (c *victoriaCollector) write(e victoriaEvent) error {
 	return nil
 }
 
-// otlpEncodeRequest builds an OTLP ExportLogsServiceRequest:
+// otlpAppendResourceLogs appends one repeated resource_logs field:
 //
 //	ResourceLogs{ resource{service.name}, scope_logs{ scope{name}, log_record } }
 //
 // Field numbers follow opentelemetry-proto logs/v1 and resource/v1.
-func otlpEncodeRequest(e victoriaEvent) []byte {
+func otlpAppendResourceLogs(dst []byte, e victoriaEvent) []byte {
 	scope := otlpAppendString(nil, 1, otlpScopeName)
 	var scopeLogs []byte
 	scopeLogs = otlpAppendMessage(scopeLogs, 1, scope)
@@ -207,7 +268,7 @@ func otlpEncodeRequest(e victoriaEvent) []byte {
 	resourceLogs = otlpAppendMessage(resourceLogs, 2, scopeLogs)
 
 	// ExportLogsServiceRequest.resource_logs = 1
-	return otlpAppendMessage(nil, 1, resourceLogs)
+	return otlpAppendMessage(dst, 1, resourceLogs)
 }
 
 func otlpEncodeLogRecord(e victoriaEvent) []byte {

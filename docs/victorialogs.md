@@ -29,7 +29,10 @@ go:
       request: true
       client: true
       timeout: 5000
+      batch_size: 100
 ```
+
+三类日志共用一个批次。每批最多 `batch_size` 条，未配置或小于等于 0 时默认 100 条。满批或首条日志进入批次满 1 分钟即发送，关闭时尽力发送剩余日志。每批发送一个 gzip 压缩的 OTLP 请求（`Content-Encoding: gzip`），503 时整批重试。
 
 OTLP 资源属性 `service.name` 取应用名。`request` 上报 PostLog，映射为 `type: request`；`client` 独立上报每次 client.Call 的服务、方法、路径、结果和耗时（含重试尝试），同样使用 `type: request`，不受运行日志级别过滤；运行日志在 `go.logger.outputs` 选择 `victorialogs`，使用 `type: console`，保留调用位置和 request_id，遵循 logger.level。`app`、`type`、`level`、`request_id` 作为日志属性（`level` 保留旧字段名便于查询，同时写入 OTLP `severity_text`/`severity_number`）；原始 PostLog/Record 字段按 JSON 标签平铺为属性，嵌套对象/数组分别映射为 OTLP `kvlistValue`/`arrayValue`。应用名称必须符合采集接口的 1–100 字符命名规则。
 

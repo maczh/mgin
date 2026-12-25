@@ -95,6 +95,7 @@ type appLogger struct {
 
 // VictoriaLogsConfig configures the built-in HTTPS collector.
 type VictoriaLogsConfig struct {
+	BatchSize          int    `json:"batch_size" koanf:"batch_size"`
 	URL                string `json:"url"`
 	APIToken           string `json:"api_token" koanf:"api_token"`
 	HTTPUser           string `json:"http_user" koanf:"http_user"`
